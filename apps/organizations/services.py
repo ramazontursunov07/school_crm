@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -35,6 +35,35 @@ def create_organization(*, user, name, type, country="UZ", request=None):
     return organization
 
 
+def _already_invited(pending):
+    if pending is not None:
+        until = timezone.localtime(pending.expires_at).strftime("%d.%m.%Y")
+        message = (
+            f"Bu odamga taklif allaqachon yuborilgan va {until} gacha amal qiladi. "
+            "Yangi taklif yuborish uchun avval eskisini bekor qiling."
+        )
+    else:
+        message = (
+            "Bu odamga taklif allaqachon yuborilgan. "
+            "Yangi taklif yuborish uchun avval eskisini bekor qiling."
+        )
+    return ValidationError({"detail": [message]})
+
+
+def _inviter_still_authorized(invitation):
+    """Taklif yuborgan xodim hozir ham shu tashkilotda faol va bu rolni berish
+    huquqiga egami? Aks holda kechagi taklif orqali bugun yuqori rol olinishi
+    mumkin bo'lib qolardi (masalan, ishdan ketgan direktor yuborgan taklif)."""
+    if invitation.invited_by_id is None:
+        return False
+    inviter = Membership.objects.filter(
+        user_id=invitation.invited_by_id,
+        organization_id=invitation.organization_id,
+        is_active=True,
+    ).first()
+    return inviter is not None and roles.can_assign(inviter.role, invitation.role)
+
+
 def _contact_q(email, phone):
     query = Q(pk__in=[])
     if email:
@@ -57,7 +86,7 @@ def create_invitation(
         user__in=User.objects.filter(_contact_q(email, phone)),
     )
     if already_member.exists():
-        raise ValidationError({"detail": ["Bu odam allaqachon xodim."]})
+        raise ValidationError({"detail": ["Bu odam allaqachon shu tashkilot xodimi."]})
 
     # Muddati o'tgan kutilayotgan takliflar qayta taklif qilishga to'sqinlik
     # qilmasligi uchun yopiladi.
@@ -67,22 +96,32 @@ def create_invitation(
         expires_at__lte=timezone.now(),
     ).filter(_contact_q(email, phone)).update(status=Invitation.Status.EXPIRED)
 
-    if Invitation.objects.filter(
-        organization=organization, status=Invitation.Status.PENDING
-    ).filter(_contact_q(email, phone)).exists():
-        raise ValidationError(
-            {"detail": ["Bu odamga taklif allaqachon yuborilgan."]}
+    pending = (
+        Invitation.objects.filter(
+            organization=organization, status=Invitation.Status.PENDING
         )
-
-    invitation, raw_token = Invitation.create_with_token(
-        organization=organization,
-        branch=branch,
-        email=email,
-        phone=phone,
-        role=role,
-        invited_by=inviter_membership.user,
-        expires_at=timezone.now() + INVITATION_LIFETIME,
+        .filter(_contact_q(email, phone))
+        .order_by("-created_at")
+        .first()
     )
+    if pending is not None:
+        raise _already_invited(pending)
+
+    try:
+        with transaction.atomic():
+            invitation, raw_token = Invitation.create_with_token(
+                organization=organization,
+                branch=branch,
+                email=email,
+                phone=phone,
+                role=role,
+                invited_by=inviter_membership.user,
+                expires_at=timezone.now() + INVITATION_LIFETIME,
+            )
+    except IntegrityError:
+        # Ikki so'rov bir vaqtda kelganda ma'lumotlar bazasi cheklovi ikkinchisini
+        # to'xtatadi; foydalanuvchi 500 emas, tushunarli xabar ko'radi.
+        raise _already_invited(None)
     log_action(
         action="invitation.created",
         organization=organization,
@@ -98,8 +137,15 @@ def create_invitation(
 def revoke_invitation(*, invitation, actor_membership, request=None):
     if not roles.can_assign(actor_membership.role, invitation.role):
         raise PermissionDenied("Bu taklifni bekor qilishga ruxsat yo'q.")
+    # Holatni qulflab qayta o'qiymiz: shu orada taklif qabul qilingan bo'lsa,
+    # eskirgan nusxa orqali uni "bekor qilingan" deb ustidan yozib yubormaymiz.
+    invitation = Invitation.objects.select_for_update(of=("self",)).select_related(
+        "organization"
+    ).get(pk=invitation.pk)
     if invitation.status != Invitation.Status.PENDING:
         raise ValidationError({"detail": ["Bu taklif allaqachon yopilgan."]})
+    if invitation.is_expired:
+        raise ValidationError({"detail": ["Bu taklifning muddati allaqachon tugagan."]})
     invitation.status = Invitation.Status.REVOKED
     invitation.save(update_fields=["status"])
     log_action(
@@ -143,7 +189,20 @@ def accept_invitation(*, user, raw_token, request=None):
             }
         )
 
-    branch = invitation.branch if invitation.branch and invitation.branch.is_active else None
+    if not _inviter_still_authorized(invitation):
+        raise ValidationError({"token": [INVALID_INVITATION]})
+    # Filial faolsizlantirilgan bo'lsa, qabul qilib bo'lmaydi. Aks holda xodim
+    # "filialsiz", ya'ni BARCHA filiallarga ruxsati bor holda qo'shilib qolardi.
+    branch = invitation.branch
+    if branch is not None and not branch.is_active:
+        raise ValidationError(
+            {
+                "token": [
+                    "Taklif yuborilgan filial hozir faol emas. "
+                    "Taklif yuborgan xodimdan yangi taklif so'rang."
+                ]
+            }
+        )
     membership = (
         Membership.objects.select_for_update()
         .filter(user=user, organization=invitation.organization)
