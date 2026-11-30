@@ -42,10 +42,19 @@ class ConstraintTests(SubscriptionBase):
         self.assertEqual(Subscription.objects.count(), 2)
 
     def test_only_one_open_subscription_per_organization(self):
-        self.make(trial_started_at=None, trial_ends_at=None)
+        self.make()  # faol sinov
 
         with self.assertRaises(IntegrityError), transaction.atomic():
-            self.make(trial_started_at=None, trial_ends_at=None)
+            Subscription.objects.create(
+                organization=self.org,
+                plan=self.plan,
+                status=Subscription.Status.ACTIVE,
+                billing_interval="monthly",
+                price=Decimal("1"),
+                currency="UZS",
+                current_period_start=timezone.now(),
+                current_period_end=timezone.now() + timedelta(days=30),
+            )
 
     def test_trial_dates_must_be_consistent(self):
         now = timezone.now()

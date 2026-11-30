@@ -1,7 +1,7 @@
 # 4-bosqich hisoboti: tarif va obunalar
 
-**Holati:** jarayonda (1-2-qadamlar tugadi). Qadamlar birin-ketin bajariladi.
-**Sinov:** `python manage.py test` natijasi: **261 test, hammasi `OK`**.
+**Holati:** jarayonda (1-3-qadamlar tugadi). Qadamlar birin-ketin bajariladi.
+**Sinov:** `python manage.py test` natijasi: **314 test, hammasi `OK`**.
 
 ## Qadamlar holati
 
@@ -9,7 +9,7 @@
 |---|---|---|
 | 1 | CRM tariflarini yaratish | **Bajarildi** |
 | 2 | 14 kunlik haqiqiy sinov tizimi | **Bajarildi** |
-| 3 | Oylik va yillik obunalar | Kutilmoqda |
+| 3 | Oylik va yillik obunalar | **Bajarildi** |
 | 4 | Hisob-faktura va to'lovlarni qayd etish | Kutilmoqda |
 | 5 | To'lov xizmatlari bilan xavfsiz ulanish | Kutilmoqda |
 | 6 | Obunani uzaytirish, bekor qilish va cheklash | Kutilmoqda |
@@ -117,3 +117,62 @@ admin (2).
 - Sinovni uzaytirish va bekor qilish yo'q (6-qadam).
 - Sinov tugashi haqida email/SMS yuborilmaydi (8-bosqich).
 - `expire_trials` jadvalga qo'yilmagan: hozircha qo'lda (9-bosqichda fon vazifasi).
+
+## 3-qadam: oylik va yillik obunalar
+
+### Nima qilindi
+
+- `Subscription` endi pullik obunani ham ko'taradi. Har bir qator alohida "shartnoma":
+  sinov yoki pullik. Yangi holatlar: `pending` (to'lov kutilmoqda), `active` (faol),
+  `converted` (sinov pullik obunaga o'tgan). Qatorlar o'chirilmaydi, tarix bo'lib qoladi.
+- Yangi maydonlar: to'lov davri (`monthly` / `yearly`), kelishilgan narx va valyuta,
+  faollashgan vaqt, joriy davr boshi va oxiri.
+- `POST /organizations/<id>/subscription/checkout/`: tarif va davrni tanlash (faqat egasi).
+- `services.activate_subscription`: obunani faollashtiradi, davrni boshlaydi, sinov
+  qatorini `converted` qiladi. To'lov tasdiqlanganda chaqiriladi (4-qadamda ulanadi).
+- `GET .../subscription/` ga `pending_checkout` qo'shildi.
+- Tarixga yoziladi: `billing.checkout_created`, `billing.checkout_updated`,
+  `billing.subscription_activated`.
+
+### Qarorlar
+
+- **Obunani foydalanuvchi faollashtira olmaydi.** Tanlash faqat `pending` yaratadi;
+  faollashtirish ichki servis, API yo'q. Shu sababli to'lovsiz pullik obuna olib bo'lmaydi.
+  Istisno: narxi 0 bo'lgan tarif darhol faollashadi (to'lov kerak emas).
+- **Narx nusxalanadi.** Tarif narxi keyin o'zgarsa, mavjud obuna va to'lov kutayotgan
+  tanlov o'zgarmaydi.
+- **Kalendar oy/yil.** 30/365 kun emas: 31-yanvardan bir oy keyin 28-fevral (kabisa yilda 29).
+- **Faollashtirish takrorlansa zararsiz.** To'lov xabari ikki marta kelsa, davr ikki
+  marta boshlanmaydi va tarixga bir marta yoziladi.
+- **To'langan vaqt jimgina yo'qolmaydi.** Hali tugamagan faol obuna ustiga yangisini
+  faollashtirish rad etiladi (`ValueError`).
+- **To'lov kutayotgan tanlov sinovga to'sqinlik qilmaydi**, lekin to'lagan (yoki to'lab
+  bo'lgan) tashkilot sinov boshlay olmaydi (`subscription_active`, `trial_not_available`).
+- **Baza cheklovlari:** tashkilotda bitta ochiq (sinov yoki faol) obuna va ko'pi bilan
+  bitta to'lov kutayotgan tanlov; qator yo sinov, yo pullik; pullik qatorda narx va valyuta
+  majburiy; faol obunada davr majburiy.
+
+### Tekshiruv natijalari
+
+| Buyruq | Natija |
+|---|---|
+| `python manage.py check` | Xato yo'q |
+| `python manage.py makemigrations --check --dry-run` | `No changes detected` |
+| `python manage.py test` | 314 test, `OK` (261 eskisi + 53 yangi) |
+| `python manage.py spectacular --validate` | 0 xato, 3 ogohlantirish (avvalgi bilan bir xil) |
+
+Yangi testlar: davr hisobi va baza cheklovlari (19), tanlash API'si (24: narx nusxasi,
+almashtirish, bepul tarif, holatlar to'qnashuvi, ruxsatlar, izolyatsiya),
+faollashtirish servisi (10). Eski bitta test (bir vaqtda bitta ochiq obuna) yangi
+cheklovga moslab yangilandi.
+
+### Ma'lum cheklovlar
+
+- **To'lov hali yo'q:** pullik obuna hozircha faollashmaydi (faqat bepul tarif). Hisob-faktura
+  va to'lovni qayd etish 4-qadamda, to'lov tizimi 5-qadamda.
+- Obunani uzaytirish (yangi davr), bekor qilish va tarifni almashtirish yo'q (6-qadam).
+- `expire_trials` faqat sinovlarni yopadi. Davri tugagan pullik qator bazada `active`
+  bo'lib qolaveradi, javobda esa vaqt bo'yicha `expired` ko'rinadi. Bazani yangilash va
+  imtiyozli muddat 6-qadamda.
+- To'lov kutayotgan tanlovning amal qilish muddati yo'q (hisob-faktura bilan 4-qadamda).
+- 

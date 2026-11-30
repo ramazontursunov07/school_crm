@@ -12,6 +12,7 @@ from apps.organizations.permissions import OrganizationScopedMixin
 from . import services
 from .models import Plan
 from .serializers import (
+    CheckoutSerializer,
     PlanSerializer,
     StartTrialSerializer,
     SubscriptionSerializer,
@@ -77,7 +78,7 @@ class PlanDetailView(PublicCatalogMixin, generics.RetrieveAPIView):
 
 
 class SubscriptionView(OrganizationScopedMixin, APIView):
-    """Tashkilotning joriy obunasi (sinov holati) va sinov boshlash mumkinligi."""
+    """Tashkilotning joriy obunasi, to'lov kutayotgan tanlovi va sinov boshlash mumkinligi."""
 
     permission_map = {"GET": roles.BILLING_VIEW}
     allow_inactive_org = True
@@ -86,6 +87,7 @@ class SubscriptionView(OrganizationScopedMixin, APIView):
     def get(self, request, org_id):
         state = {
             "subscription": services.current_subscription(self.organization),
+            "pending_checkout": services.pending_checkout(self.organization),
             "trial_available": services.trial_available(self.organization, request.user),
         }
         return Response(SubscriptionStateSerializer(state).data)
@@ -108,4 +110,33 @@ class StartTrialView(OrganizationScopedMixin, APIView):
         )
         return Response(
             SubscriptionSerializer(subscription).data, status=status.HTTP_201_CREATED
+        )
+
+
+class CheckoutView(OrganizationScopedMixin, APIView):
+    """Tarif va to'lov davrini (oylik/yillik) tanlash. Obuna to'lovdan keyin faollashadi.
+
+    Bu manzil obunani faollashtirmaydi (faqat bepul tarifda). Faollashtirish
+    to'lov tasdiqlanganda serverning o'zi tomonidan amalga oshiriladi.
+    """
+
+    permission_map = {"POST": roles.BILLING_MANAGE}
+
+    @extend_schema(
+        request=CheckoutSerializer,
+        responses={201: SubscriptionSerializer, 200: SubscriptionSerializer},
+    )
+    def post(self, request, org_id):
+        serializer = CheckoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        subscription, created = services.checkout(
+            organization=self.organization,
+            plan_code=serializer.validated_data["plan"],
+            interval=serializer.validated_data["interval"],
+            user=request.user,
+            request=request,
+        )
+        return Response(
+            SubscriptionSerializer(subscription).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )

@@ -15,4 +15,9 @@ urlpatterns = [
         views.StartTrialView.as_view(),
         name="subscription-trial",
     ),
+    path(
+        "organizations/<int:org_id>/subscription/checkout/",
+        views.CheckoutView.as_view(),
+        name="subscription-checkout",
+    ),
 ]

@@ -52,9 +52,15 @@ class PlanSerializer(serializers.ModelSerializer):
 
 
 class SubscriptionSerializer(serializers.ModelSerializer):
+    """`plan` tarifning HOZIRGI katalog ko'rinishi; `price` va `currency` esa shu
+    obuna uchun kelishilgan narx (tarif narxi keyin o'zgarsa ham o'zgarmaydi)."""
+
     plan = PlanSerializer(read_only=True)
     status = serializers.SerializerMethodField()
     is_trial = serializers.BooleanField(read_only=True)
+    billing_interval = serializers.SerializerMethodField()
+    currency = serializers.SerializerMethodField()
+    ends_at = serializers.DateTimeField(read_only=True)
     days_left = serializers.SerializerMethodField()
 
     class Meta:
@@ -64,8 +70,14 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "plan",
             "status",
             "is_trial",
+            "billing_interval",
+            "price",
+            "currency",
             "trial_started_at",
             "trial_ends_at",
+            "current_period_start",
+            "current_period_end",
+            "ends_at",
             "days_left",
             "created_at",
         ]
@@ -75,14 +87,26 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         # Vaqt bo'yicha hisoblangan holat: yopish buyrug'i kechiksa ham to'g'ri.
         return subscription.effective_status()
 
+    def get_billing_interval(self, subscription) -> str | None:
+        return subscription.billing_interval or None
+
+    def get_currency(self, subscription) -> str | None:
+        return subscription.currency or None
+
     def get_days_left(self, subscription) -> int:
         return subscription.days_left()
 
 
 class SubscriptionStateSerializer(serializers.Serializer):
     subscription = SubscriptionSerializer(allow_null=True)
+    pending_checkout = SubscriptionSerializer(allow_null=True)
     trial_available = serializers.BooleanField()
 
 
 class StartTrialSerializer(serializers.Serializer):
     plan = serializers.SlugField(max_length=40, help_text="Tarif kodi")
+
+
+class CheckoutSerializer(serializers.Serializer):
+    plan = serializers.SlugField(max_length=40, help_text="Tarif kodi")
+    interval = serializers.ChoiceField(choices=Subscription.Interval.choices)

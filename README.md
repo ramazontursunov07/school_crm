@@ -199,6 +199,31 @@ sinaydi. Muddat tarifdagi `trial_days` dan olinadi (odatda 14, `0` = sinov yo'q)
 - Xatolar (`error.code`): `trial_active`, `trial_already_used`, `trial_limit_reached`
   (409); noto'g'ri tarif uchun 400 (`details.plan`).
 
+### Pullik obuna (oylik / yillik)
+
+Tashkilot tarif va to'lov davrini tanlaydi; obuna to'lovdan keyin faollashadi.
+
+| Manzil | Usul | Kim | Vazifasi |
+|---|---|---|---|
+| `/organizations/<org_id>/subscription/checkout/` | POST | faqat egasi | Tarif va davrni tanlash: `{"plan": "standard", "interval": "monthly"}` (`monthly` / `yearly`) |
+
+- `GET .../subscription/` endi `subscription` (hozir imkoniyat berayotgan yoki oxirgi obuna),
+  `pending_checkout` (to'lov kutayotgan tanlov) va `trial_available` ni qaytaradi.
+- Tanlash obunani **faollashtirmaydi**: u `pending` bo'ladi (bepul tarif bundan mustasno).
+  Foydalanuvchi o'zini o'zi faollashtira olmaydi; faollashtirishni to'lov tasdiqlanganda
+  server o'zi qiladi (`services.activate_subscription`, to'lov bilan 4-qadamda ulanadi).
+- Narx tanlash paytida tarifdan **nusxalanadi** (`price`, `currency`): tarif narxi keyin
+  o'zgarsa, mavjud obuna o'zgarmaydi. Javobdagi `plan.price_*` tarifning hozirgi narxi,
+  `price` esa shu obuna uchun kelishilgani.
+- To'langan davr **kalendar oy/yil** bo'yicha hisoblanadi (31-yanvar + 1 oy = 28/29-fevral).
+- To'lov kutayotgan tanlov yangisi bilan almashtiriladi; sinov davom etaveradi.
+  Faollashganda sinov `converted` bo'ladi.
+- Holatlar: `trialing`, `pending`, `active`, `expired`, `converted`. Muddat tugashi
+  vaqt bo'yicha hisoblanadi: davr tugagach javobda darhol `expired`.
+- Xatolar (`error.code`, 409): `subscription_active`, `checkout_conflict`;
+  `trial_not_available` (to'lagan tashkilot sinov boshlay olmaydi);
+  noto'g'ri tarif yoki davr uchun 400 (`details.plan` / `details.interval`).
+
 ## Loglar
 
 Xatolar `logs/errors.log` fayliga yoziladi (5 MB dan oshsa aylantiriladi,

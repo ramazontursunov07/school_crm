@@ -146,17 +146,35 @@ class Plan(models.Model):
 
 
 class Subscription(models.Model):
-    """Tashkilotning tarifdagi holati. Hozircha faqat sinov davri; pullik
-    obuna (oylik/yillik) keyingi qadamda shu modelga qo'shiladi.
+    """Tashkilotning tarifdagi holati. Har bir qator alohida "shartnoma":
+    sinov (trial) yoki pullik (paid). Qatorlar o'chirilmaydi, tarix bo'lib qoladi.
 
-    Sinov muddati serverda hisoblanadi va mijoz tomonidan o'zgartirilmaydi.
-    Sinov tugaganini `effective_status()` vaqt bo'yicha o'zi aniqlaydi, shuning
-    uchun `expire_trials` buyrug'i kechiksa ham sinov muddatidan keyin davom etmaydi.
+    Holatlar:
+    - trialing: sinov davri (`trial_*` maydonlari);
+    - pending: tarif va davr tanlangan, birinchi to'lov kutilmoqda;
+    - active: to'langan davr ishlayapti (`current_period_*`);
+    - expired: muddati tugagan;
+    - converted: sinov pullik obunaga o'tgan.
+
+    Obunani FAQAT to'lov tasdiqlanganda `services.activate_subscription`
+    faollashtiradi; foydalanuvchi uchun bunday API yo'q.
+
+    Narx tanlash paytida `price` / `currency` ga NUSXALANADI: tarif narxi keyin
+    o'zgarsa, bu obuna o'zgarmaydi. Muddat tugashi vaqt bo'yicha hisoblanadi
+    (`effective_status`), shuning uchun `expire_trials` kechiksa ham muddatdan
+    keyin imkoniyat berilmaydi.
     """
 
     class Status(models.TextChoices):
         TRIALING = "trialing", "Sinov davrida"
+        PENDING = "pending", "To'lov kutilmoqda"
+        ACTIVE = "active", "Faol"
         EXPIRED = "expired", "Muddati tugagan"
+        CONVERTED = "converted", "Pullik obunaga o'tgan"
+
+    class Interval(models.TextChoices):
+        MONTHLY = "monthly", "Oylik"
+        YEARLY = "yearly", "Yillik"
 
     organization = models.ForeignKey(
         "organizations.Organization",
@@ -166,6 +184,7 @@ class Subscription(models.Model):
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.TRIALING)
 
+    # Sinov (faqat sinov qatorlarida)
     trial_started_at = models.DateTimeField(null=True, blank=True)
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     # Foydalanuvchi o'chirilsa bo'sh qoladi (tashkilotdagi sinov hisobi saqlanadi).
@@ -176,6 +195,23 @@ class Subscription(models.Model):
         blank=True,
         related_name="+",
     )
+
+    # Pullik obuna (faqat pullik qatorlarda). `billing_interval` bo'sh = sinov qatori.
+    billing_interval = models.CharField(
+        max_length=10, choices=Interval.choices, blank=True, default=""
+    )
+    # Bir davr uchun kelishilgan narx (tarifdan nusxa).
+    price = models.DecimalField(
+        max_digits=PRICE_MAX_DIGITS,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    currency = models.CharField(max_length=3, blank=True, default="")
+    activated_at = models.DateTimeField(null=True, blank=True)
+    current_period_start = models.DateTimeField(null=True, blank=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -189,11 +225,17 @@ class Subscription(models.Model):
                 condition=Q(trial_ends_at__isnull=False),
                 name="one_trial_per_organization",
             ),
-            # Tashkilotda bir vaqtda bitta ochiq (sinov davridagi) obuna.
+            # Tashkilotda bir vaqtda bitta ochiq (sinov yoki faol) obuna.
             models.UniqueConstraint(
                 fields=["organization"],
-                condition=Q(status="trialing"),
+                condition=Q(status__in=["trialing", "active"]),
                 name="one_open_subscription_per_organization",
+            ),
+            # Va ko'pi bilan bitta to'lov kutayotgan tanlov.
+            models.UniqueConstraint(
+                fields=["organization"],
+                condition=Q(status="pending"),
+                name="one_pending_subscription_per_organization",
             ),
             models.CheckConstraint(
                 condition=Q(trial_started_at__isnull=True, trial_ends_at__isnull=True)
@@ -204,6 +246,32 @@ class Subscription(models.Model):
                 ),
                 name="subscription_trial_dates_valid",
             ),
+            # Qator yo sinov, yo pullik: ikkalasi ham, hech qaysisi ham emas.
+            models.CheckConstraint(
+                condition=(Q(trial_ends_at__isnull=False) & Q(billing_interval=""))
+                | (Q(trial_ends_at__isnull=True) & ~Q(billing_interval="")),
+                name="subscription_is_trial_or_paid",
+            ),
+            # Pullik qatorda narx va valyuta majburiy.
+            models.CheckConstraint(
+                condition=Q(billing_interval="")
+                | (Q(price__isnull=False, price__gte=0) & ~Q(currency="")),
+                name="subscription_paid_has_price",
+            ),
+            models.CheckConstraint(
+                condition=Q(current_period_start__isnull=True, current_period_end__isnull=True)
+                | Q(
+                    current_period_start__isnull=False,
+                    current_period_end__isnull=False,
+                    current_period_end__gt=F("current_period_start"),
+                ),
+                name="subscription_period_valid",
+            ),
+            # Faol obunada to'langan davr bo'lishi shart.
+            models.CheckConstraint(
+                condition=~Q(status="active") | Q(current_period_end__isnull=False),
+                name="subscription_active_has_period",
+            ),
         ]
 
     def __str__(self):
@@ -213,24 +281,32 @@ class Subscription(models.Model):
     def is_trial(self):
         return self.trial_ends_at is not None
 
+    @property
+    def is_paid(self):
+        return bool(self.billing_interval)
+
+    @property
+    def ends_at(self):
+        """Joriy muddat tugaydigan vaqt (sinov yoki to'langan davr)."""
+        return self.trial_ends_at if self.is_trial else self.current_period_end
+
     def effective_status(self, now=None):
         now = now or timezone.now()
         if (
-            self.status == self.Status.TRIALING
-            and self.trial_ends_at is not None
-            and self.trial_ends_at <= now
+            self.status in (self.Status.TRIALING, self.Status.ACTIVE)
+            and self.ends_at is not None
+            and self.ends_at <= now
         ):
             return self.Status.EXPIRED
         return self.status
 
     def is_usable(self, now=None):
         """Tashkilot hozir tarif imkoniyatlaridan foydalana oladimi."""
-        return self.effective_status(now) == self.Status.TRIALING
+        return self.effective_status(now) in (self.Status.TRIALING, self.Status.ACTIVE)
 
     def days_left(self, now=None):
-        """Sinovning qolgan kunlari (to'liq bo'lmagan kun ham 1 kun hisoblanadi)."""
+        """Muddatning qolgan kunlari (to'liq bo'lmagan kun ham 1 kun hisoblanadi)."""
         now = now or timezone.now()
         if not self.is_usable(now):
             return 0
-        return max(0, ceil((self.trial_ends_at - now).total_seconds() / 86400))
-    
+        return max(0, ceil((self.ends_at - now).total_seconds() / 86400))

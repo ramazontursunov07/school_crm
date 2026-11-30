@@ -86,10 +86,19 @@ class PlanAdmin(admin.ModelAdmin):
 
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
-    """Faqat ko'rish. Sinovni uzaytirish va bekor qilish 6-qadamda (tarixga yozilgan holda)."""
+    """Faqat ko'rish. Obunani faollashtirish to'lov orqali, uzaytirish va bekor qilish
+    keyingi qadamlarda (tarixga yozilgan holda)."""
 
-    list_display = ("organization", "plan", "state", "trial_started_at", "trial_ends_at")
-    list_filter = ("status", "plan")
+    list_display = (
+        "organization",
+        "plan",
+        "state",
+        "billing_interval",
+        "price",
+        "currency",
+        "ends_at",
+    )
+    list_filter = ("status", "billing_interval", "plan")
     search_fields = ("organization__name",)
     raw_id_fields = ("organization", "trial_started_by")
 
