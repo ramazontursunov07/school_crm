@@ -35,6 +35,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # admin/DRF statik fayllari
     "apps.core.middleware.RequestSizeLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -115,8 +116,8 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.api_exception_handler",
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
     # X-Forwarded-For soxtalashtirilishi mumkin. Proksi ortida bu qiymat
-    # serverga joylashda o'zgartiriladi.
-    "NUM_PROXIES": 0,
+    # serverga joylashda .env dagi NUM_PROXIES bilan o'zgartiriladi.
+    "NUM_PROXIES": int(os.getenv("NUM_PROXIES", "0")),
     "DEFAULT_THROTTLE_RATES": {
         "login_ip": "20/min",
         "login_identifier": "10/hour",
@@ -205,8 +206,22 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 
+# Brauzerdan keladigan POST so'rovlar uchun ishonchli manzillar
+# (masalan: https://crm.example.uz). Vergul bilan.
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = 3600
+    # HSTS oldin 1 soat bilan sinab ko'riladi; hammasi to'g'ri ishlasa 31536000 (1 yil).
+    SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "3600"))
+    # Nginx/yuklama balansirovshchigi HTTPS'ni o'zi tugatsa, `X-Forwarded-Proto`
+    # sarlavhasiga ishonish kerak. Aks holda SSL redirect cheksiz aylanadi.
+    # FAQAT proksi bu sarlavhani o'zi qo'ysa yoqing.
+    if os.getenv("DJANGO_BEHIND_PROXY", "False") == "True":
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
