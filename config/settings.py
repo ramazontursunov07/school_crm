@@ -134,6 +134,13 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "School CRM API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # Bir xil nomli (role, status) turli enumlar to'qnashmasligi uchun nomlar.
+    "ENUM_NAME_OVERRIDES": {
+        "MemberRoleEnum": "apps.organizations.roles.Role",
+        "FamilyRoleEnum": "apps.family.models.FamilyRole",
+        "InvitationStatusEnum": "apps.organizations.models.InvitationStatus",
+        "SubscriptionStatusEnum": "apps.billing.models.SubscriptionStatus",
+    },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"
         if DEBUG

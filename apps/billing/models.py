@@ -310,3 +310,7 @@ class Subscription(models.Model):
         if not self.is_usable(now):
             return 0
         return max(0, ceil((self.ends_at - now).total_seconds() / 86400))
+
+
+# API sxemasida enum nomlari to'qnashmasligi uchun (SPECTACULAR_SETTINGS).
+SubscriptionStatus = Subscription.Status

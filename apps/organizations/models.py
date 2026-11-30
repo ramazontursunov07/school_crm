@@ -196,4 +196,7 @@ class Invitation(models.Model):
         raw_token = secrets.token_urlsafe(32)
         invitation = cls.objects.create(token_hash=hash_token(raw_token), **fields)
         return invitation, raw_token
-    
+
+
+# API sxemasida enum nomlari to'qnashmasligi uchun (SPECTACULAR_SETTINGS).
+InvitationStatus = Invitation.Status

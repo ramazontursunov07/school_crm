@@ -81,4 +81,7 @@ class ParentChildLink(models.Model):
 
     def __str__(self):
         return f"parent #{self.parent_id} -> child #{self.child_id}"
-    
+
+
+# API sxemasida enum nomlari to'qnashmasligi uchun (SPECTACULAR_SETTINGS).
+FamilyRole = FamilyInvite.Role
