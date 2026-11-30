@@ -2,6 +2,20 @@ from django.conf import settings
 from django.db import models
 
 
+class AuditLogQuerySet(models.QuerySet):
+    """Ommaviy o'zgartirish/o'chirish yo'llarini ham yopadi: `save()` va
+    `delete()` himoyasini `.update()`, `.delete()`, `.bulk_update()` aylanib o'tardi."""
+
+    def update(self, **kwargs):
+        raise ValueError("Harakatlar tarixini o'zgartirib bo'lmaydi.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValueError("Harakatlar tarixini o'zgartirib bo'lmaydi.")
+
+    def delete(self):
+        raise ValueError("Harakatlar tarixini o'chirib bo'lmaydi.")
+
+
 class AuditLog(models.Model):
     """Harakatlar tarixi. Yozuv faqat qo'shiladi, o'zgartirilmaydi."""
 
@@ -25,6 +39,8 @@ class AuditLog(models.Model):
     metadata = models.JSONField(default=dict, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = AuditLogQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at", "-id"]
