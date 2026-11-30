@@ -94,15 +94,17 @@ class MemberTests(TenantTestCase):
         # bo'lishi kerak), shuning uchun himoya servisda to'g'ridan-to'g'ri
         # tekshiriladi: faol egasi bitta bo'lgan tashkilotni egasiz qoldirib
         # bo'lmaydi.
-        from rest_framework.exceptions import ValidationError
+        from rest_framework.exceptions import PermissionDenied, ValidationError
 
         from apps.organizations import services
 
         ghost = self.make_user("ghost")
         ghost_m = self.join(ghost, self.org, Role.OWNER, is_active=False)
 
+        # Faol bo'lmagan xodim umuman amal qila olmaydi (PermissionDenied);
+        # har qanday holatda oxirgi faol ega o'zgarmay qoladi.
         for changes in ({"is_active": False}, {"role": Role.DIRECTOR}):
-            with self.assertRaises(ValidationError):
+            with self.assertRaises((ValidationError, PermissionDenied)):
                 services.update_membership(
                     target=self.owner_m, actor_membership=ghost_m, changes=changes
                 )
@@ -133,4 +135,3 @@ class MemberTests(TenantTestCase):
         response = self.client.patch(self.url(self.teacher_m), {"role": "god"})
 
         self.assertEqual(response.status_code, 400)
-        

@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from apps.audit.services import log_action
 
@@ -239,31 +239,71 @@ def accept_invitation(*, user, raw_token, request=None):
     return membership
 
 
+def _lock_membership_rows(target, actor_membership):
+    """So'rovga aloqador qatorlarni (nishon, so'rov yuboruvchi va tashkilotning
+    barcha faol egalari) BITTA so'rovda, id tartibida qulflaydi. Tartib doim
+    bir xil bo'lgani uchun parallel so'rovlar bir-birini deadlock'ga tushirmaydi
+    va keyingi so'rov birinchisining natijasini ko'rib turib qaror qiladi."""
+    rows = (
+        Membership.objects.select_for_update()
+        .filter(
+            Q(pk__in=[target.pk, actor_membership.pk])
+            | Q(organization_id=target.organization_id, role=Role.OWNER, is_active=True)
+        )
+        .order_by("pk")
+    )
+    return {row.pk: row for row in rows}
+
+
 @transaction.atomic
 def update_membership(*, target, actor_membership, changes, request=None):
-    """`changes`: role, branch, is_active kalitlaridan ba'zilari."""
+    """`changes`: role, branch, is_active kalitlaridan ba'zilari.
+
+    Berilgan `target` va `actor_membership` faqat kimligini bildiradi: qarorlar
+    qulflangandan keyin bazadan qayta o'qilgan YANGI holat asosida qilinadi
+    (so'rov o'qilgandan beri ma'lumot o'zgargan bo'lishi mumkin)."""
+    if target.organization_id != actor_membership.organization_id:
+        raise PermissionDenied("Bu xodimni boshqarishga ruxsat yo'q.")
+
+    locked = _lock_membership_rows(target, actor_membership)
+    target = locked.get(target.pk)
+    if target is None:
+        raise NotFound("Xodim topilmadi.")
+    actor = locked.get(actor_membership.pk)
+    if (
+        actor is None
+        or not actor.is_active
+        or not roles.has_permission(actor.role, roles.MEMBERS_MANAGE)
+    ):
+        raise PermissionDenied("Sizning huquqlaringiz o'zgargan. Qayta urinib ko'ring.")
+
     organization = target.organization
-    if target.user_id == actor_membership.user_id:
+    if target.user_id == actor.user_id:
         raise PermissionDenied("O'zingizning huquqlaringizni o'zgartira olmaysiz.")
-    if not roles.can_assign(actor_membership.role, target.role):
+    if not roles.can_assign(actor.role, target.role):
         raise PermissionDenied("Bu xodimni boshqarishga ruxsat yo'q.")
 
     new_role = changes.get("role", target.role)
-    if "role" in changes and not roles.can_assign(actor_membership.role, new_role):
+    if new_role not in Role.values:
+        raise ValidationError({"role": ["Bunday rol mavjud emas."]})
+    if "role" in changes and not roles.can_assign(actor.role, new_role):
         raise PermissionDenied("Bu rolni berishga ruxsat yo'q.")
+
+    new_branch = changes.get("branch", target.branch)
+    if "branch" in changes and new_branch is not None:
+        # Filial tekshiruvdan keyin faolsizlantirilgan yoki boshqa tashkilotniki
+        # bo'lishi mumkin: saqlashdan oldin yana tekshiramiz.
+        if not Branch.objects.filter(
+            pk=new_branch.pk, organization_id=target.organization_id, is_active=True
+        ).exists():
+            raise ValidationError({"branch": ["Bunday filial topilmadi."]})
 
     new_active = changes.get("is_active", target.is_active)
     loses_ownership = target.role == Role.OWNER and target.is_active and (
         new_role != Role.OWNER or not new_active
     )
     if loses_ownership:
-        # Parallel so'rovlar oxirgi egani bir vaqtda olib tashlamasligi uchun
-        # egalar qatorlari qulflanadi.
-        active_owners = list(
-            Membership.objects.select_for_update()
-            .filter(organization=organization, role=Role.OWNER, is_active=True)
-            .values_list("pk", flat=True)
-        )
+        active_owners = [row for row in locked.values() if row.role == Role.OWNER and row.is_active]
         if len(active_owners) <= 1:
             raise ValidationError(
                 {"detail": ["Tashkilotda kamida bitta faol ega qolishi kerak."]}
@@ -276,9 +316,7 @@ def update_membership(*, target, actor_membership, changes, request=None):
     }
     target.role = new_role
     target.is_active = new_active
-    if "branch" in changes:
-        target.branch = changes["branch"]
-    target.save()
+    target.branch = new_branch
     after = {
         "role": target.role,
         "branch": target.branch_id,
@@ -290,10 +328,14 @@ def update_membership(*, target, actor_membership, changes, request=None):
         if before[key] != after[key]
     }
     if diff:
+        # Faqat o'zgargan ustunlar yoziladi: boshqa ustunlarni eskirgan
+        # qiymat bilan ustidan yozib yubormaymiz.
+        fields = {"branch": "branch", "role": "role", "is_active": "is_active"}
+        target.save(update_fields=[fields[key] for key in diff])
         log_action(
             action="membership.updated",
             organization=organization,
-            actor=actor_membership.user,
+            actor=actor.user,
             target=target,
             metadata={"user_id": target.user_id, "changes": diff},
             request=request,
