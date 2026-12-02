@@ -42,10 +42,21 @@ class ConstraintTests(SubscriptionBase):
         self.assertEqual(Subscription.objects.count(), 2)
 
     def test_only_one_open_subscription_per_organization(self):
-        self.make(trial_started_at=None, trial_ends_at=None)
+        now = timezone.now()
+        paid = dict(
+            status=Subscription.Status.ACTIVE,
+            trial_started_at=None,
+            trial_ends_at=None,
+            billing_interval=Subscription.Interval.MONTHLY,
+            price=100,
+            currency="UZS",
+            current_period_start=now,
+            current_period_end=now + timedelta(days=30),
+        )
+        self.make(**paid)
 
         with self.assertRaises(IntegrityError), transaction.atomic():
-            self.make(trial_started_at=None, trial_ends_at=None)
+            self.make(**paid)
 
     def test_trial_dates_must_be_consistent(self):
         now = timezone.now()
@@ -112,4 +123,3 @@ class StatusTests(SubscriptionBase):
         self.assertEqual(sub.effective_status(), Subscription.Status.EXPIRED)
         self.assertFalse(sub.is_usable())
         self.assertEqual(sub.days_left(), 0)
-        

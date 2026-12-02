@@ -128,6 +128,7 @@ REST_FRAMEWORK = {
         "invitation_accept": "10/hour",
         "family_accept": "10/hour",
         "family_invite": "20/hour",
+        "public_catalog": "120/min",
     },
 }
 
