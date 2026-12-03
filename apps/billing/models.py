@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from math import ceil
 
@@ -11,6 +12,8 @@ from django.utils import timezone
 from .features import FEATURES, validate_features
 
 PRICE_MAX_DIGITS = 14
+# To'langan davr tugagach tizim yana shuncha kun ishlaydi (faqat pullik obuna).
+GRACE_DAYS = 3
 money_field = dict(
     max_digits=PRICE_MAX_DIGITS,
     decimal_places=2,
@@ -171,6 +174,9 @@ class Subscription(models.Model):
         ACTIVE = "active", "Faol"
         EXPIRED = "expired", "Muddati tugagan"
         CONVERTED = "converted", "Pullik obunaga o'tgan"
+        # Bazada saqlanmaydi, `effective_status()` hisoblaydi:
+        GRACE = "grace", "Imtiyozli muddat"
+        SUSPENDED = "suspended", "Cheklangan"
 
     class Interval(models.TextChoices):
         MONTHLY = "monthly", "Oylik"
@@ -212,6 +218,10 @@ class Subscription(models.Model):
     activated_at = models.DateTimeField(null=True, blank=True)
     current_period_start = models.DateTimeField(null=True, blank=True)
     current_period_end = models.DateTimeField(null=True, blank=True)
+    # Bekor qilingan: davr oxirigacha ishlaydi, imtiyozli muddat berilmaydi.
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    # Platforma administratori cheklagan: to'lov buni olib tashlamaydi.
+    suspended_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -290,19 +300,30 @@ class Subscription(models.Model):
         """Joriy muddat tugaydigan vaqt (sinov yoki to'langan davr)."""
         return self.trial_ends_at if self.is_trial else self.current_period_end
 
-    def effective_status(self, now=None):
+    def effective_status(self, now=None, ignore_suspension=False):
         now = now or timezone.now()
-        if (
-            self.status in (self.Status.TRIALING, self.Status.ACTIVE)
-            and self.ends_at is not None
-            and self.ends_at <= now
-        ):
+        if self.status not in (self.Status.TRIALING, self.Status.ACTIVE):
+            return self.status
+        if self.suspended_at is not None and not ignore_suspension:
+            return self.Status.SUSPENDED
+        if self.ends_at is not None and self.ends_at <= now:
+            # Imtiyozli muddat faqat pullik, bekor qilinmagan obunaga (sinovga yo'q).
+            if (
+                self.status == self.Status.ACTIVE
+                and self.cancelled_at is None
+                and now < self.ends_at + timedelta(days=GRACE_DAYS)
+            ):
+                return self.Status.GRACE
             return self.Status.EXPIRED
         return self.status
 
     def is_usable(self, now=None):
         """Tashkilot hozir tarif imkoniyatlaridan foydalana oladimi."""
-        return self.effective_status(now) in (self.Status.TRIALING, self.Status.ACTIVE)
+        return self.effective_status(now) in (
+            self.Status.TRIALING,
+            self.Status.ACTIVE,
+            self.Status.GRACE,
+        )
 
     def days_left(self, now=None):
         """Muddatning qolgan kunlari (to'liq bo'lmagan kun ham 1 kun hisoblanadi)."""
@@ -314,3 +335,103 @@ class Subscription(models.Model):
 
 # API sxemasida enum nomlari to'qnashmasligi uchun (SPECTACULAR_SETTINGS).
 SubscriptionStatus = Subscription.Status
+
+
+class SubscriptionInvoice(models.Model):
+    """CRM obunasi uchun hisob-faktura. Faqat CRM to'lovlari: Marketplace'dagi
+    pullik e'lonlar (5-bosqich) uchun alohida jadvallar ochiladi, ularning puli
+    bu yerga yozilmaydi va obunaga ta'sir qilmaydi."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "To'lov kutilmoqda"
+        PAID = "paid", "To'langan"
+        VOID = "void", "Bekor qilingan"
+
+    number = models.CharField("raqami", max_length=32, unique=True, editable=False)
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.PROTECT, related_name="subscription_invoices"
+    )
+    # To'lov kutayotgan obuna qatori; to'langach shu qator faollashadi.
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.PROTECT, related_name="invoices"
+    )
+    # Nusxa: tarif keyin o'zgarsa ham hisob o'zgarmaydi.
+    plan_name = models.CharField(max_length=100)
+    billing_interval = models.CharField(max_length=10, choices=Subscription.Interval.choices)
+    amount = models.DecimalField(max_digits=PRICE_MAX_DIGITS, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    expires_at = models.DateTimeField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization"], condition=Q(status="open"),
+                name="one_open_invoice_per_organization",
+            ),
+            models.CheckConstraint(condition=Q(amount__gt=0), name="invoice_amount_positive"),
+        ]
+
+    def __str__(self):
+        return f"{self.number} ({self.amount} {self.currency})"
+
+    @property
+    def is_expired(self):
+        return self.status == self.Status.OPEN and self.expires_at <= timezone.now()
+
+
+class SubscriptionPayment(models.Model):
+    """Qabul qilingan to'lov. Faqat qo'shiladi: o'zgartirilmaydi, o'chirilmaydi."""
+
+    class Method(models.TextChoices):
+        BANK_TRANSFER = "bank_transfer", "Bank o'tkazmasi"
+        CARD_TRANSFER = "card_transfer", "Kartaga o'tkazma"
+        CASH = "cash", "Naqd"
+        ONLINE = "online", "Onlayn to'lov xizmati"
+
+    MANUAL = "manual"
+
+    invoice = models.OneToOneField(
+        SubscriptionInvoice, on_delete=models.PROTECT, related_name="payment"
+    )
+    amount = models.DecimalField(max_digits=PRICE_MAX_DIGITS, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    method = models.CharField(max_length=20, choices=Method.choices)
+    # "manual" yoki to'lov xizmati nomi.
+    provider = models.CharField(max_length=30, default=MANUAL)
+    # Bank hujjati / chek raqami yoki xizmatdagi tranzaksiya ID.
+    external_id = models.CharField("tranzaksiya raqami", max_length=100)
+    note = models.CharField(max_length=300, blank=True)
+    paid_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            # Bitta tranzaksiya ikki marta yozilmaydi (baza darajasida).
+            models.UniqueConstraint(
+                fields=["provider", "external_id"], name="unique_payment_per_provider_transaction"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider}:{self.external_id} ({self.amount} {self.currency})"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("To'lov yozuvini o'zgartirib bo'lmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("To'lov yozuvini o'chirib bo'lmaydi.")
+    

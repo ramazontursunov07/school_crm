@@ -1,4 +1,5 @@
 import threading
+from django.utils import timezone
 
 from django.db import connection
 from django.test import TransactionTestCase
@@ -166,6 +167,18 @@ class ConcurrentOwnerChangeTests(TransactionTestCase):
         a = User.objects.create_user(username="own_a", password="x-Test-12345")
         b = User.objects.create_user(username="own_b", password="x-Test-12345")
         org = Organization.objects.create(name="Org", type=Organization.Type.LEARNING_CENTER)
+        from datetime import timedelta
+
+        from apps.billing.models import Plan, Subscription
+
+        now = timezone.now()
+        Subscription.objects.create(
+            organization=org,
+            plan=Plan.objects.create(code="t", name="T", price_monthly=1),
+            status=Subscription.Status.TRIALING,
+            trial_started_at=now,
+            trial_ends_at=now + timedelta(days=14),
+        )
         ma = Membership.objects.create(user=a, organization=org, role=Role.OWNER)
         mb = Membership.objects.create(user=b, organization=org, role=Role.OWNER)
 

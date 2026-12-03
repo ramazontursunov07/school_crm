@@ -1,0 +1,2015 @@
+openapi: 3.0.3
+info:
+  title: School CRM API
+  version: 1.0.0
+paths:
+  /api/v1/auth/csrf/:
+    get:
+      operationId: auth_csrf_retrieve
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Csrf'
+          description: ''
+  /api/v1/auth/devices/:
+    get:
+      operationId: auth_devices_list
+      description: Akkauntga kirgan mobil qurilmalar ro'yxati.
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Device'
+          description: ''
+  /api/v1/auth/devices/{id}/:
+    delete:
+      operationId: auth_devices_destroy
+      description: 'Qurilmani tizimdan chiqarish. Faqat o''z qurilmangiz: boshqaniki
+        404.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/devices/revoke-all/:
+    post:
+      operationId: auth_devices_revoke_all_create
+      description: Barcha mobil qurilmalardan chiqish.
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/login/:
+    post:
+      operationId: auth_login_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+  /api/v1/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/auth/password-reset/confirm/:
+    post:
+      operationId: auth_password_reset_confirm_create
+      description: Kod bilan yangi parol o'rnatadi. Eski sessiyalar yopiladi.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      - {}
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/password-reset/request/:
+    post:
+      operationId: auth_password_reset_request_create
+      description: |-
+        Parolni tiklash kodini TASDIQLANGAN email/telefonga yuboradi.
+
+        Akkaunt bor-yo'qligidan qat'i nazar javob bir xil (204).
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      - {}
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/register/:
+    post:
+      operationId: auth_register_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+          description: ''
+  /api/v1/auth/token/:
+    post:
+      operationId: auth_token_create
+      description: |-
+        Mobil ilova uchun kirish. Sessiya va CSRF ishlatilmaydi: javobda
+        `token` qaytadi, keyingi so'rovlarda `Authorization: Bearer <token>`.
+
+        Token faqat shu javobda ko'rinadi (bazada xeshi saqlanadi).
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenLogin'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/token/current/:
+    delete:
+      operationId: auth_token_current_destroy
+      description: Joriy qurilmadan chiqish (tokenni bekor qilish).
+      tags:
+      - auth
+      security:
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/verify/confirm/:
+    post:
+      operationId: auth_verify_confirm_create
+      description: Yuborilgan kodni tekshirib, email yoki telefonni tasdiqlaydi.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyConfirm'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/auth/verify/request/:
+    post:
+      operationId: auth_verify_request_create
+      description: Akkauntdagi email yoki telefonga tasdiqlash kodini yuboradi.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyRequestResponse'
+          description: ''
+  /api/v1/billing/plans/:
+    get:
+      operationId: billing_plans_list
+      description: |-
+        Sotuvdagi ochiq tariflar. `?organization_type=learning_center` bilan
+        shu turga mos (va barcha turlar uchun) tariflar chiqadi.
+      parameters:
+      - in: query
+        name: organization_type
+        schema:
+          type: string
+          enum:
+          - learning_center
+          - private_school
+        description: Tashkilot turi bo'yicha saralash
+      tags:
+      - billing
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Plan'
+          description: ''
+  /api/v1/billing/plans/{code}/:
+    get:
+      operationId: billing_plans_retrieve
+      parameters:
+      - in: path
+        name: code
+        schema:
+          type: string
+        required: true
+      tags:
+      - billing
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+          description: ''
+  /api/v1/family/invites/:
+    get:
+      operationId: family_invites_list
+      tags:
+      - family
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invite'
+          description: ''
+    post:
+      operationId: family_invites_create
+      tags:
+      - family
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteCreate'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteCreated'
+          description: ''
+  /api/v1/family/invites/{id}/:
+    delete:
+      operationId: family_invites_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - family
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/family/links/:
+    get:
+      operationId: family_links_list
+      tags:
+      - family
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Link'
+          description: ''
+  /api/v1/family/links/{id}/:
+    delete:
+      operationId: family_links_destroy
+      description: 'Bog''lanishni bekor qilish: ota-ona ham, farzand ham qila oladi.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - family
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/family/links/accept/:
+    post:
+      operationId: family_links_accept_create
+      tags:
+      - family
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Accept'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+          description: ''
+  /api/v1/health/:
+    get:
+      operationId: health_retrieve
+      tags:
+      - health
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+          description: ''
+  /api/v1/invitations/accept/:
+    post:
+      operationId: invitations_accept_create
+      tags:
+      - invitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitation'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+  /api/v1/organizations/:
+    get:
+      operationId: organizations_list
+      description: Foydalanuvchi a'zo bo'lgan tashkilotlar; yangi tashkilot yaratish.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOrganizationList'
+          description: ''
+    post:
+      operationId: organizations_create
+      description: Foydalanuvchi a'zo bo'lgan tashkilotlar; yangi tashkilot yaratish.
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Organization'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+  /api/v1/organizations/{org_id}/:
+    get:
+      operationId: organizations_retrieve
+      description: |-
+        Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
+
+        Ma'lumotni har doim `self.organization` bo'yicha filtrlang.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+    patch:
+      operationId: organizations_partial_update
+      description: |-
+        Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
+
+        Ma'lumotni har doim `self.organization` bo'yicha filtrlang.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganization'
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
+  /api/v1/organizations/{org_id}/audit-logs/:
+    get:
+      operationId: organizations_audit_logs_list
+      description: Tashkilot harakatlari tarixi. `?action=branch.created` bilan saralanadi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAuditLogList'
+          description: ''
+  /api/v1/organizations/{org_id}/branches/:
+    get:
+      operationId: organizations_branches_list
+      description: |-
+        Filiallar. O'chirish yo'q: filial `is_active=false` qilinadi, chunki
+        keyingi bosqichlarda unga guruh, to'lov va hokazo bog'lanadi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBranchList'
+          description: ''
+    post:
+      operationId: organizations_branches_create
+      description: |-
+        Filiallar. O'chirish yo'q: filial `is_active=false` qilinadi, chunki
+        keyingi bosqichlarda unga guruh, to'lov va hokazo bog'lanadi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Branch'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+  /api/v1/organizations/{org_id}/branches/{id}/:
+    get:
+      operationId: organizations_branches_retrieve
+      description: |-
+        Filiallar. O'chirish yo'q: filial `is_active=false` qilinadi, chunki
+        keyingi bosqichlarda unga guruh, to'lov va hokazo bog'lanadi.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+    patch:
+      operationId: organizations_branches_partial_update
+      description: |-
+        Filiallar. O'chirish yo'q: filial `is_active=false` qilinadi, chunki
+        keyingi bosqichlarda unga guruh, to'lov va hokazo bog'lanadi.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBranch'
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+  /api/v1/organizations/{org_id}/invitations/:
+    get:
+      operationId: organizations_invitations_list
+      description: Xodimlarni taklif qilish. DELETE taklifni bekor qiladi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInvitationList'
+          description: ''
+    post:
+      operationId: organizations_invitations_create
+      description: Xodimlarni taklif qilish. DELETE taklifni bekor qiladi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+          description: ''
+  /api/v1/organizations/{org_id}/invitations/{id}/:
+    delete:
+      operationId: organizations_invitations_destroy
+      description: Xodimlarni taklif qilish. DELETE taklifni bekor qiladi.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/organizations/{org_id}/members/:
+    get:
+      operationId: organizations_members_list
+      description: |-
+        Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
+
+        Ma'lumotni har doim `self.organization` bo'yicha filtrlang.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMemberList'
+          description: ''
+  /api/v1/organizations/{org_id}/members/{id}/:
+    get:
+      operationId: organizations_members_retrieve
+      description: |-
+        Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
+
+        Ma'lumotni har doim `self.organization` bo'yicha filtrlang.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+    patch:
+      operationId: organizations_members_partial_update
+      description: |-
+        Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
+
+        Ma'lumotni har doim `self.organization` bo'yicha filtrlang.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMemberUpdate'
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+  /api/v1/organizations/{org_id}/subscription/:
+    get:
+      operationId: organizations_subscription_retrieve
+      description: Tashkilotning joriy obunasi, to'lov kutayotgan tanlovi va sinov
+        boshlash mumkinligi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionState'
+          description: ''
+  /api/v1/organizations/{org_id}/subscription/checkout/:
+    post:
+      operationId: organizations_subscription_checkout_create
+      description: |-
+        Tarif va to'lov davrini (oylik/yillik) tanlash. Obuna to'lovdan keyin faollashadi.
+
+        Bu manzil obunani faollashtirmaydi (faqat bepul tarifda). Faollashtirish
+        to'lov tasdiqlanganda serverning o'zi tomonidan amalga oshiriladi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Checkout'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+  /api/v1/organizations/{org_id}/subscription/trial/:
+    post:
+      operationId: organizations_subscription_trial_create
+      description: Tanlangan tarif bo'yicha sinov boshlash. Muddatni mijoz belgilay
+        olmaydi.
+      parameters:
+      - in: path
+        name: org_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartTrial'
+        required: true
+      security:
+      - cookieAuth: []
+      - deviceToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          description: ''
+components:
+  schemas:
+    Accept:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+      required:
+      - code
+    AcceptInvitation:
+      type: object
+      properties:
+        token:
+          type: string
+          maxLength: 200
+      required:
+      - token
+    AudienceEnum:
+      enum:
+      - any
+      - learning_center
+      - private_school
+      type: string
+      description: |-
+        * `any` - Barcha turlar
+        * `learning_center` - O'quv markazi
+        * `private_school` - Xususiy maktab
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        actor:
+          allOf:
+          - $ref: '#/components/schemas/UserBrief'
+          readOnly: true
+        action:
+          type: string
+          readOnly: true
+        target_type:
+          type: string
+          readOnly: true
+        target_id:
+          type: string
+          readOnly: true
+        metadata:
+          readOnly: true
+        ip_address:
+          type: string
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - action
+      - actor
+      - created_at
+      - id
+      - ip_address
+      - metadata
+      - target_id
+      - target_type
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        csrf_token:
+          type: string
+      required:
+      - csrf_token
+      - user
+    Branch:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nomi
+          maxLength: 200
+        address:
+          type: string
+          title: Manzil
+          maxLength: 300
+        phone:
+          type: string
+          title: Telefon
+          maxLength: 20
+        is_active:
+          type: boolean
+          title: Faol
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+    ChannelEnum:
+      enum:
+      - email
+      - phone
+      type: string
+      description: |-
+        * `email` - email
+        * `phone` - phone
+    Checkout:
+      type: object
+      properties:
+        plan:
+          type: string
+          description: Tarif kodi
+          maxLength: 40
+          pattern: ^[-a-zA-Z0-9_]+$
+        interval:
+          $ref: '#/components/schemas/IntervalEnum'
+      required:
+      - interval
+      - plan
+    Csrf:
+      type: object
+      properties:
+        csrf_token:
+          type: string
+      required:
+      - csrf_token
+    Device:
+      type: object
+      properties:
+        id:
+          type: integer
+        device_name:
+          type: string
+        ip_address:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        is_current:
+          type: boolean
+      required:
+      - created_at
+      - device_name
+      - expires_at
+      - id
+      - ip_address
+      - is_current
+      - last_used_at
+    FamilyRoleEnum:
+      enum:
+      - parent
+      - child
+      type: string
+      description: |-
+        * `parent` - Ota-ona
+        * `child` - Farzand
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+      - status
+    IntervalEnum:
+      enum:
+      - monthly
+      - yearly
+      type: string
+      description: |-
+        * `monthly` - Oylik
+        * `yearly` - Yillik
+    Invitation:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          nullable: true
+        phone:
+          type: string
+          readOnly: true
+          nullable: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/MemberRoleEnum'
+          readOnly: true
+        branch:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        invited_by:
+          type: integer
+          readOnly: true
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - branch
+      - created_at
+      - email
+      - expires_at
+      - id
+      - invited_by
+      - phone
+      - role
+      - status
+    InvitationCreate:
+      type: object
+      properties:
+        email:
+          nullable: true
+          oneOf:
+          - type: string
+            format: email
+          - type: string
+            maxLength: 0
+        phone:
+          type: string
+          nullable: true
+          maxLength: 20
+        role:
+          $ref: '#/components/schemas/MemberRoleEnum'
+        branch:
+          type: integer
+          nullable: true
+      required:
+      - role
+    Invite:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        creator_role:
+          allOf:
+          - $ref: '#/components/schemas/FamilyRoleEnum'
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - creator_role
+      - expires_at
+      - id
+    InviteCreate:
+      type: object
+      properties:
+        role:
+          allOf:
+          - $ref: '#/components/schemas/FamilyRoleEnum'
+          description: |-
+            Kodni yaratgan kishi kim: `parent` yoki `child`.
+
+            * `parent` - Ota-ona
+            * `child` - Farzand
+      required:
+      - role
+    InviteCreated:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        creator_role:
+          allOf:
+          - $ref: '#/components/schemas/FamilyRoleEnum'
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        code:
+          type: string
+          readOnly: true
+      required:
+      - code
+      - created_at
+      - creator_role
+      - expires_at
+      - id
+    Link:
+      type: object
+      properties:
+        id:
+          type: integer
+        relation:
+          $ref: '#/components/schemas/RelationEnum'
+        user:
+          $ref: '#/components/schemas/Person'
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - id
+      - relation
+      - user
+    Login:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 128
+      required:
+      - identifier
+      - password
+    Member:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        user:
+          allOf:
+          - $ref: '#/components/schemas/UserBrief'
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/MemberRoleEnum'
+          readOnly: true
+        branch:
+          type: integer
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+          title: Faol
+        joined_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - branch
+      - id
+      - is_active
+      - joined_at
+      - role
+      - user
+    MemberRoleEnum:
+      enum:
+      - owner
+      - director
+      - admin
+      - accountant
+      - teacher
+      type: string
+      description: |-
+        * `owner` - Egasi
+        * `director` - Direktor
+        * `admin` - Administrator
+        * `accountant` - Hisobchi
+        * `teacher` - O'qituvchi
+    Organization:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nomi
+          maxLength: 200
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        type:
+          allOf:
+          - $ref: '#/components/schemas/TypeEnum'
+          title: Turi
+        country:
+          type: string
+          default: UZ
+          pattern: ^[A-Za-z]{2}$
+        is_active:
+          type: boolean
+          readOnly: true
+          title: Faol
+        my_role:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - is_active
+      - my_role
+      - name
+      - slug
+      - type
+    PaginatedAuditLogList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLog'
+    PaginatedBranchList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Branch'
+    PaginatedInvitationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+    PaginatedMemberList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+    PaginatedOrganizationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Organization'
+    PasswordResetConfirm:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+        code:
+          type: string
+          maxLength: 10
+        new_password:
+          type: string
+          writeOnly: true
+          maxLength: 128
+      required:
+      - code
+      - identifier
+      - new_password
+    PasswordResetRequest:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+      required:
+      - identifier
+    PatchedBranch:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nomi
+          maxLength: 200
+        address:
+          type: string
+          title: Manzil
+          maxLength: 300
+        phone:
+          type: string
+          title: Telefon
+          maxLength: 20
+        is_active:
+          type: boolean
+          title: Faol
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedMemberUpdate:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/MemberRoleEnum'
+        branch:
+          type: integer
+          nullable: true
+        is_active:
+          type: boolean
+    PatchedOrganization:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nomi
+          maxLength: 200
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        type:
+          allOf:
+          - $ref: '#/components/schemas/TypeEnum'
+          title: Turi
+        country:
+          type: string
+          default: UZ
+          pattern: ^[A-Za-z]{2}$
+        is_active:
+          type: boolean
+          readOnly: true
+          title: Faol
+        my_role:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+    Person:
+      type: object
+      description: Ikkinchi tomon haqida faqat eng zarur ma'lumot (email/telefon yo'q).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+      required:
+      - first_name
+      - id
+      - last_name
+      - username
+    Plan:
+      type: object
+      properties:
+        code:
+          type: string
+          readOnly: true
+          title: Kod
+          description: 'Barqaror identifikator (masalan: standard). Yaratilgandan
+            keyin o''zgartirilmaydi.'
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          readOnly: true
+          title: Nomi
+        description:
+          type: string
+          readOnly: true
+          title: Tavsif
+        audience:
+          allOf:
+          - $ref: '#/components/schemas/AudienceEnum'
+          readOnly: true
+          title: Kimlar uchun
+        currency:
+          type: string
+          readOnly: true
+          title: Valyuta
+        price_monthly:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          title: Oylik narx
+        price_yearly:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          title: Yillik narx
+          description: Bo'sh bo'lsa, tarif yillik sotilmaydi.
+        yearly_discount_percent:
+          type: integer
+          readOnly: true
+        trial_days:
+          type: integer
+          readOnly: true
+          title: Sinov muddati (kun)
+          description: Tashkilot bu tarifni necha kun bepul sinay oladi. 0 bo'lsa,
+            sinov yo'q.
+        limits:
+          type: object
+          description: Cheklovlar. null = cheksiz.
+          properties:
+            branches:
+              type: integer
+              nullable: true
+            staff:
+              type: integer
+              nullable: true
+            students:
+              type: integer
+              nullable: true
+          readOnly: true
+        features:
+          type: object
+          description: 'Barcha imkoniyatlar: {kalit: true/false}.'
+          additionalProperties:
+            type: boolean
+          readOnly: true
+      required:
+      - audience
+      - code
+      - currency
+      - description
+      - features
+      - limits
+      - name
+      - price_monthly
+      - price_yearly
+      - trial_days
+      - yearly_discount_percent
+    Register:
+      type: object
+      properties:
+        username:
+          type: string
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 128
+        first_name:
+          type: string
+          default: ''
+          maxLength: 150
+        last_name:
+          type: string
+          default: ''
+          maxLength: 150
+        email:
+          oneOf:
+          - type: string
+            format: email
+            default: ''
+          - type: string
+            maxLength: 0
+        phone:
+          type: string
+          default: ''
+          maxLength: 30
+      required:
+      - password
+      - username
+    RelationEnum:
+      enum:
+      - child
+      - parent
+      type: string
+      description: |-
+        * `child` - child
+        * `parent` - parent
+    StartTrial:
+      type: object
+      properties:
+        plan:
+          type: string
+          description: Tarif kodi
+          maxLength: 40
+          pattern: ^[-a-zA-Z0-9_]+$
+      required:
+      - plan
+    Subscription:
+      type: object
+      description: |-
+        `plan` tarifning HOZIRGI katalog ko'rinishi; `price` va `currency` esa shu
+        obuna uchun kelishilgan narx (tarif narxi keyin o'zgarsa ham o'zgarmaydi).
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plan:
+          allOf:
+          - $ref: '#/components/schemas/Plan'
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        is_trial:
+          type: boolean
+          readOnly: true
+        billing_interval:
+          type: string
+          nullable: true
+          readOnly: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+          readOnly: true
+        trial_started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        trial_ends_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        current_period_start:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        current_period_end:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        ends_at:
+          type: string
+          format: date-time
+          readOnly: true
+        days_left:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - billing_interval
+      - created_at
+      - currency
+      - current_period_end
+      - current_period_start
+      - days_left
+      - ends_at
+      - id
+      - is_trial
+      - plan
+      - price
+      - status
+      - trial_ends_at
+      - trial_started_at
+    SubscriptionState:
+      type: object
+      properties:
+        subscription:
+          allOf:
+          - $ref: '#/components/schemas/Subscription'
+          nullable: true
+        pending_checkout:
+          allOf:
+          - $ref: '#/components/schemas/Subscription'
+          nullable: true
+        trial_available:
+          type: boolean
+      required:
+      - pending_checkout
+      - subscription
+      - trial_available
+    TokenLogin:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 128
+        device_name:
+          type: string
+          default: ''
+          maxLength: 100
+      required:
+      - identifier
+      - password
+    TokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        token_type:
+          type: string
+        device_id:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - device_id
+      - expires_at
+      - token
+      - token_type
+      - user
+    TypeEnum:
+      enum:
+      - learning_center
+      - private_school
+      type: string
+      description: |-
+        * `learning_center` - O'quv markazi
+        * `private_school` - Xususiy maktab
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          nullable: true
+        phone:
+          type: string
+          readOnly: true
+          nullable: true
+          title: Telefon
+        email_verified:
+          type: boolean
+          readOnly: true
+        phone_verified:
+          type: boolean
+          readOnly: true
+      required:
+      - email
+      - email_verified
+      - first_name
+      - id
+      - last_name
+      - phone
+      - phone_verified
+      - username
+    UserBrief:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          nullable: true
+        phone:
+          type: string
+          readOnly: true
+          nullable: true
+          title: Telefon
+      required:
+      - email
+      - first_name
+      - id
+      - last_name
+      - phone
+      - username
+    VerifyConfirm:
+      type: object
+      properties:
+        channel:
+          $ref: '#/components/schemas/ChannelEnum'
+        code:
+          type: string
+          maxLength: 10
+      required:
+      - channel
+      - code
+    VerifyRequest:
+      type: object
+      properties:
+        channel:
+          $ref: '#/components/schemas/ChannelEnum'
+      required:
+      - channel
+    VerifyRequestResponse:
+      type: object
+      properties:
+        expires_in:
+          type: integer
+        resend_after:
+          type: integer
+      required:
+      - expires_in
+      - resend_after
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    deviceToken:
+      type: http
+      scheme: bearer

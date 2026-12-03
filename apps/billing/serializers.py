@@ -1,7 +1,7 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from .models import Plan, Subscription
+from .models import Plan, Subscription, SubscriptionInvoice, SubscriptionPayment
 
 
 class PlanSerializer(serializers.ModelSerializer):
@@ -62,6 +62,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     currency = serializers.SerializerMethodField()
     ends_at = serializers.DateTimeField(read_only=True)
     days_left = serializers.SerializerMethodField()
+    cancel_at_period_end = serializers.SerializerMethodField()
 
     class Meta:
         model = Subscription
@@ -79,6 +80,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "current_period_end",
             "ends_at",
             "days_left",
+            "cancel_at_period_end",
             "created_at",
         ]
         read_only_fields = fields
@@ -92,6 +94,9 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
     def get_currency(self, subscription) -> str | None:
         return subscription.currency or None
+
+    def get_cancel_at_period_end(self, subscription) -> bool:
+        return subscription.cancelled_at is not None
 
     def get_days_left(self, subscription) -> int:
         return subscription.days_left()
@@ -110,3 +115,30 @@ class StartTrialSerializer(serializers.Serializer):
 class CheckoutSerializer(serializers.Serializer):
     plan = serializers.SlugField(max_length=40, help_text="Tarif kodi")
     interval = serializers.ChoiceField(choices=Subscription.Interval.choices)
+
+
+class RenewSerializer(serializers.Serializer):
+    interval = serializers.ChoiceField(choices=Subscription.Interval.choices)
+
+
+class InvoiceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubscriptionInvoice
+        fields = [
+            "id", "number", "plan_name", "billing_interval", "amount", "currency",
+            "status", "expires_at", "created_at", "paid_at", "voided_at",
+        ]
+        read_only_fields = fields
+
+
+class PaymentSerializer(serializers.ModelSerializer):
+    invoice_number = serializers.CharField(source="invoice.number", read_only=True)
+
+    class Meta:
+        model = SubscriptionPayment
+        fields = [
+            "id", "invoice", "invoice_number", "amount", "currency", "method",
+            "provider", "paid_at", "created_at",
+        ]
+        read_only_fields = fields
+        

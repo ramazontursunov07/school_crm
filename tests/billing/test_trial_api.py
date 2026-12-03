@@ -15,6 +15,8 @@ from tests.organizations.helpers import TenantTestCase
 
 
 class TrialTestCase(TenantTestCase):
+    with_subscription = False  # obuna testning o'zida yaratiladi
+
     def setUp(self):
         self.owner = self.make_user("egasi")
         self.org = self.make_org("Markaz", owner=self.owner)

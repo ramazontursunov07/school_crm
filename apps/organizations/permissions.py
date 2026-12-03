@@ -1,6 +1,8 @@
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 
+from apps.billing.services import ensure_can_write
+
 from . import roles
 from .models import Membership
 
@@ -13,6 +15,8 @@ class OrganizationPermission(BasePermission):
     2. Tashkilot faolmi?
     3. Rolida shu so'rov uchun ruxsat bormi? `view.permission_map` da
        ko'rsatilmagan usul rad etiladi.
+    4. O'zgartiruvchi so'rov uchun obuna faolmi? (`allow_without_subscription`
+       yoki `subscription_exempt_methods` bilan istisno qilinadi.)
 
     Muvaffaqiyatli bo'lsa `request.organization` va `request.membership`
     o'rnatiladi.
@@ -48,6 +52,13 @@ class OrganizationPermission(BasePermission):
         permission = getattr(view, "permission_map", {}).get(method)
         if permission is None or not roles.has_permission(membership.role, permission):
             raise PermissionDenied("Bu amalni bajarishga ruxsat yo'q.")
+        if (
+            method not in SAFE_METHODS
+            and not getattr(view, "allow_without_subscription", False)
+            and method not in getattr(view, "subscription_exempt_methods", ())
+        ):
+            # Obuna (yoki sinov) faol bo'lmasa, tashkilot faqat ko'rish rejimida.
+            ensure_can_write(organization)
         return True
 
 
@@ -59,6 +70,8 @@ class OrganizationScopedMixin:
     permission_classes = [IsAuthenticated, OrganizationPermission]
     permission_map = {}
     allow_inactive_org = False
+    allow_without_subscription = False
+    subscription_exempt_methods = ()
 
     @property
     def organization(self):
@@ -74,4 +87,3 @@ class OrganizationScopedMixin:
             context["organization"] = self.request.organization
             context["membership"] = self.request.membership
         return context
-    

@@ -129,6 +129,10 @@ REST_FRAMEWORK = {
         "family_accept": "10/hour",
         "family_invite": "20/hour",
         "public_catalog": "120/min",
+        "invoice_create": "20/hour",
+        "billing_webhook": "120/min",
+        "admin_login_ip": "10/min",
+        "admin_login_user": "20/hour",
     },
 }
 
@@ -138,6 +142,7 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     # Bir xil nomli (role, status) turli enumlar to'qnashmasligi uchun nomlar.
     "ENUM_NAME_OVERRIDES": {
+        "BillingIntervalEnum": "apps.billing.models.Subscription.Interval",
         "MemberRoleEnum": "apps.organizations.roles.Role",
         "FamilyRoleEnum": "apps.family.models.FamilyRole",
         "InvitationStatusEnum": "apps.organizations.models.InvitationStatus",
@@ -226,3 +231,12 @@ if not DEBUG:
     # FAQAT proksi bu sarlavhani o'zi qo'ysa yoqing.
     if os.getenv("DJANGO_BEHIND_PROXY", "False") == "True":
         SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# To'lov xizmatlari: "nom=maxfiy_kalit" juftliklari, vergul bilan (faqat .env'da).
+# Bu yerda ko'rsatilmagan xizmatning webhook manzili 404 qaytaradi.
+BILLING_WEBHOOK_SECRETS = dict(
+    pair.split("=", 1)
+    for pair in os.getenv("BILLING_WEBHOOK_SECRETS", "").split(",")
+    if "=" in pair
+)
+BILLING_WEBHOOK_TOLERANCE_SECONDS = 300

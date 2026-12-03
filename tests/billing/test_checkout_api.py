@@ -17,6 +17,8 @@ Status = Subscription.Status
 
 
 class CheckoutTestCase(TenantTestCase):
+    with_subscription = False  # obuna testning o'zida yaratiladi
+
     def setUp(self):
         self.owner = self.make_user("egasi")
         self.org = self.make_org("Markaz", owner=self.owner)
@@ -214,8 +216,8 @@ class CheckoutWithOtherStatesTests(CheckoutTestCase):
     def test_ended_paid_period_allows_a_new_checkout(self):
         now = timezone.now()
         self.make_active(
-            current_period_start=now - timedelta(days=31),
-            current_period_end=now - timedelta(days=1),
+            current_period_start=now - timedelta(days=35),
+            current_period_end=now - timedelta(days=4),
         )
         self.login(self.owner)
 
@@ -257,8 +259,8 @@ class CheckoutWithOtherStatesTests(CheckoutTestCase):
     def test_trial_is_closed_to_organizations_whose_paid_period_ended(self):
         now = timezone.now()
         self.make_active(
-            current_period_start=now - timedelta(days=31),
-            current_period_end=now - timedelta(days=1),
+            current_period_start=now - timedelta(days=35),
+            current_period_end=now - timedelta(days=4),
         )
         self.login(self.owner)
 
@@ -334,4 +336,3 @@ class CheckoutAccessTests(CheckoutTestCase):
         self.assertIsNone(state["pending_checkout"])
         self.assertEqual(self.client.get(self.state_url).status_code, 404)
         self.assertEqual(Subscription.objects.filter(organization=other_org).count(), 0)
-        

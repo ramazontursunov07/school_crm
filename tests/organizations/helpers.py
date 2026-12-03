@@ -9,6 +9,10 @@ User = get_user_model()
 
 
 class TenantTestCase(APITestCase):
+    # Tashkilot yozish huquqiga ega bo'lishi uchun sinov obunasi beriladi.
+    # Obunani o'zi sinaydigan testlar buni False qiladi.
+    with_subscription = True
+
     def make_user(self, username, verified=True, **fields):
         fields.setdefault("email", f"{username}@example.com")
         user = User.objects.create_user(
@@ -29,6 +33,19 @@ class TenantTestCase(APITestCase):
             name=name, type=Organization.Type.LEARNING_CENTER
         )
         Branch.objects.create(organization=org, name="Asosiy filial")
+        if self.with_subscription:
+            from datetime import timedelta
+
+            from apps.billing.models import Plan, Subscription
+
+            plan, _ = Plan.objects.get_or_create(
+                code="test-plan", defaults={"name": "Test", "price_monthly": 1000}
+            )
+            now = timezone.now()
+            Subscription.objects.create(
+                organization=org, plan=plan, status=Subscription.Status.TRIALING,
+                trial_started_at=now, trial_ends_at=now + timedelta(days=14),
+            )
         if owner is not None:
             Membership.objects.create(user=owner, organization=org, role=Role.OWNER)
         return org

@@ -176,3 +176,55 @@ cheklovga moslab yangilandi.
   imtiyozli muddat 6-qadamda.
 - To'lov kutayotgan tanlovning amal qilish muddati yo'q (hisob-faktura bilan 4-qadamda).
 - 
+## 4–7-qadamlar: hisob-faktura, to'lov, cheklash (yakuniy qism)
+
+**Sinov:** `python manage.py test` — **397 test, hammasi `OK`** (365 eskisi + 32 yangi).
+`makemigrations --check` — o'zgarish yo'q; `spectacular --validate --fail-on-warn` — 0 xato, 0 ogohlantirish.
+
+### 4-qadam: hisob-faktura va to'lovni qayd etish
+- `SubscriptionInvoice`: to'lov kutayotgan tanlovdan ochiladi; summa **tanlovdan** olinadi
+  (mijozdan emas); tarif keyin o'zgarsa ham hisob o'zgarmaydi. Tashkilotda bitta ochiq hisob
+  (bazada cheklov). Takroriy so'rov o'sha hisobni qaytaradi. Tanlov o'zgarsa, eski hisob bekor.
+- `SubscriptionPayment`: faqat qo'shiladi (o'zgartirib/o'chirib bo'lmaydi). **Bitta tranzaksiya
+  ikki marta yozilmaydi** (`provider + external_id` bazada noyob) va ikki marta uzaytirmaydi
+  (parallel 4 ta so'rov bilan sinalgan).
+- To'lovni **tashkilot API'si qayd eta olmaydi**. Faqat platforma administratori (admin panel,
+  qo'lda tasdiqlash) yoki imzosi tekshirilgan to'lov xizmati xabari.
+- API: `/organizations/<id>/invoices/` (GET, POST), `.../invoices/<id>/`, `.../invoices/<id>/void/`,
+  `.../payments/` (GET).
+
+### 5-qadam: to'lov xizmatlari bilan xavfsiz ulanish
+- `POST /billing/webhooks/<xizmat>/`: HMAC-SHA256 imzo (`X-Signature`), 5 daqiqalik vaqt oynasi,
+  summa/valyuta/hisob tekshiruvi, takroriy xabarga zararsiz `200`. Kalitlar faqat `.env` da:
+  `BILLING_WEBHOOK_SECRETS=nom=kalit,...`. Sozlanmagan xizmat — `404`.
+- **Cheklov:** bu **umumiy shartnoma**, Payme/Click rasmiy protokoli EMAS. Haqiqiy xizmatga ulash
+  uchun merchant akkaunt, test kalitlari va xizmatning rasmiy hujjati kerak; shunda faqat
+  `apps/billing/providers.py` (xabar tuzilishi va imzo) moslanadi, qolgan qism o'zgarmaydi.
+
+### 6-qadam: uzaytirish, bekor qilish, cheklash
+- **Cheklash:** faol sinov yoki to'langan davr bo'lmasa, tashkilot faqat ko'rish rejimida (`403`,
+  `subscription_inactive`). O'qish, tarif tanlash, hisob/to'lov va xodimning kirishini yopish
+  (`is_active=false`, taklifni bekor qilish) ochiq qoladi.
+- **Imtiyozli muddat:** pullik obunaga 3 kun (sinovga va bekor qilinganga yo'q).
+- **Uzaytirish** (`subscription/renew/`): yangi davr eskisi tugagan joydan boshlanadi, bepul kun
+  qo'shilmaydi. To'langan davrda tarifni almashtirib bo'lmaydi (`plan_change_blocked`).
+- **Bekor qilish/tiklash** (`subscription/cancel/`, `resume/`): davr oxirigacha ishlaydi.
+- **Admin:** obunani cheklash/olib tashlash, 7/30 kunga bepul uzaytirish (tarixga yoziladi).
+  To'lov cheklovni olib tashlamaydi.
+- **Limitlar majburlanadi:** filial va xodim soni (kutilayotgan takliflar ham hisobga olinadi;
+  parallel so'rovlar qulf bilan cheklanadi). O'quvchi limiti — o'quvchilar paydo bo'lgan 6-bosqichda.
+- Admin login (`/admin/login/`) urinishlari cheklandi (IP bo'yicha 10/daqiqa, login bo'yicha 20/soat).
+
+### 7-qadam: CRM va e'lon to'lovlarini ajratish
+- CRM to'lovlari alohida jadvallarda (`SubscriptionInvoice`, `SubscriptionPayment`). Marketplace
+  e'lonlari 5-bosqichda **o'zining** hisob/to'lov jadvallari bilan qo'shiladi va CRM obunasiga
+  ta'sir qilmaydi. Hozircha e'lon to'lovi yo'q, shuning uchun bu qism faqat tuzilma sifatida tayyor.
+
+### Ma'lum cheklovlar
+- Throttle hisobi hozircha jarayon xotirasida (9-bosqichda umumiy kesh).
+- Eski tashkilotlarga sinov avtomatik berilmaydi: ular obuna tanlamaguncha faqat ko'rish rejimida.
+  Yangi tashkilot ham tarif tanlab sinovni boshlaydi.
+- `expire_trials` `expired` qilib qo'ygan sinovni admin uzaytira olmaydi.
+- To'lovdan keyin hisob bekor bo'lgan (juda kam) holat qo'lda hal qilinadi.
+- Pullik obuna uchun kutish ichida to'lov kelib, obuna cheklangan bo'lsa: davr uzayadi, cheklov qoladi.
+- 

@@ -1,4 +1,4 @@
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Subquery
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, mixins, status, viewsets
@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.audit.services import log_action
+from apps.billing import services as billing
 
 from . import roles, services
 from .models import Branch, Invitation, Membership, Organization
@@ -108,9 +109,19 @@ class BranchViewSet(
             return Branch.objects.none()
         return Branch.objects.filter(organization=self.organization)
 
+    def _check_branch_limit(self):
+        billing.ensure_within_limit(
+            self.organization,
+            kind="branches",
+            current=Branch.objects.filter(organization=self.organization, is_active=True).count(),
+        )
+
     def perform_create(self, serializer):
         try:
-            branch = serializer.save(organization=self.organization)
+            with transaction.atomic():
+                if serializer.validated_data.get("is_active", True):
+                    self._check_branch_limit()
+                branch = serializer.save(organization=self.organization)
         except IntegrityError:
             raise ValidationError({"name": ["Bu nomli filial allaqachon mavjud."]})
         log_action(
@@ -125,7 +136,10 @@ class BranchViewSet(
     def perform_update(self, serializer):
         changes = _changes(serializer.instance, serializer.validated_data)
         try:
-            branch = serializer.save()
+            with transaction.atomic():
+                if serializer.validated_data.get("is_active") is True and not serializer.instance.is_active:
+                    self._check_branch_limit()
+                branch = serializer.save()
         except IntegrityError:
             raise ValidationError({"name": ["Bu nomli filial allaqachon mavjud."]})
         if changes:
@@ -151,6 +165,9 @@ class MemberViewSet(
         "GET": roles.MEMBERS_VIEW,
         "PATCH": roles.MEMBERS_MANAGE,
     }
+    # Obuna tekshiruvi services.update_membership ichida: xodimning kirishini
+    # yopish obunasiz ham mumkin.
+    subscription_exempt_methods = ("PATCH",)
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -191,6 +208,8 @@ class InvitationViewSet(
         "POST": roles.MEMBERS_INVITE,
         "DELETE": roles.MEMBERS_INVITE,
     }
+    # Taklifni bekor qilish (kirishni yopish) obunasiz ham mumkin.
+    subscription_exempt_methods = ("DELETE",)
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -242,4 +261,3 @@ class AcceptInvitationView(APIView):
         organization = membership.organization
         organization.my_role = membership.role
         return Response(OrganizationSerializer(organization).data)
-    

@@ -9,6 +9,8 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from apps.audit.services import log_action
 
 from . import roles
+from apps.billing import services as billing
+
 from .models import Branch, Invitation, Membership, Organization, hash_token
 from .roles import Role
 
@@ -79,6 +81,17 @@ def create_invitation(
 ):
     if not roles.can_assign(inviter_membership.role, role):
         raise PermissionDenied("Bu rolni berishga ruxsat yo'q.")
+    # Kutilayotgan takliflar ham o'rin band qiladi. Qulf ostida sanaladi.
+    billing.ensure_within_limit(
+        organization,
+        kind="staff",
+        current=Membership.objects.filter(organization=organization, is_active=True).count()
+        + Invitation.objects.filter(
+            organization=organization,
+            status=Invitation.Status.PENDING,
+            expires_at__gt=timezone.now(),
+        ).count(),
+    )
 
     already_member = Membership.objects.filter(
         organization=organization,
@@ -210,6 +223,13 @@ def accept_invitation(*, user, raw_token, request=None):
     )
     if membership is not None and membership.is_active:
         raise ValidationError({"token": ["Siz allaqachon shu tashkilot xodimisiz."]})
+    billing.ensure_within_limit(
+        invitation.organization,
+        kind="staff",
+        current=Membership.objects.filter(
+            organization=invitation.organization, is_active=True
+        ).count(),
+    )
     if membership is None:
         membership = Membership.objects.create(
             user=user,
@@ -264,6 +284,13 @@ def update_membership(*, target, actor_membership, changes, request=None):
     (so'rov o'qilgandan beri ma'lumot o'zgargan bo'lishi mumkin)."""
     if target.organization_id != actor_membership.organization_id:
         raise PermissionDenied("Bu xodimni boshqarishga ruxsat yo'q.")
+    # Obuna tugagan bo'lsa ham xodimning kirishini yopish mumkin (ishdan ketganda);
+    # boshqa o'zgarishlar faqat faol obunada.
+    if dict(changes) != {"is_active": False}:
+        billing.ensure_can_write(target.organization)
+    if changes.get("is_active") is True:
+        # Qulf tartibi: avval tashkilot, keyin a'zolik qatorlari.
+        Organization.objects.select_for_update().get(pk=target.organization_id)
 
     locked = _lock_membership_rows(target, actor_membership)
     target = locked.get(target.pk)
@@ -282,6 +309,15 @@ def update_membership(*, target, actor_membership, changes, request=None):
         raise PermissionDenied("O'zingizning huquqlaringizni o'zgartira olmaysiz.")
     if not roles.can_assign(actor.role, target.role):
         raise PermissionDenied("Bu xodimni boshqarishga ruxsat yo'q.")
+
+    if changes.get("is_active") is True and not target.is_active:
+        billing.ensure_within_limit(
+            target.organization,
+            kind="staff",
+            current=Membership.objects.filter(
+                organization=target.organization, is_active=True
+            ).count(),
+        )
 
     new_role = changes.get("role", target.role)
     if new_role not in Role.values:

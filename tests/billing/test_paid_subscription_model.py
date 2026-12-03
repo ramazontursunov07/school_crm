@@ -140,8 +140,8 @@ class PaidStatusTests(PaidSubscriptionBase):
     def test_period_end_makes_it_expired_even_if_status_was_not_updated(self):
         now = timezone.now()
         sub = self.paid(
-            current_period_start=now - timedelta(days=31),
-            current_period_end=now - timedelta(seconds=1),
+            current_period_start=now - timedelta(days=35),
+            current_period_end=now - timedelta(days=4),  # imtiyozli muddat (3 kun) ham tugagan
         )
 
         self.assertEqual(sub.status, Status.ACTIVE)
