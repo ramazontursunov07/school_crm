@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from apps.audit.services import log_action
 
-from .models import Listing, Review
+from .models import Application, Listing, Review
 
 
 @admin.register(Listing)
@@ -43,3 +43,21 @@ class ReviewAdmin(admin.ModelAdmin):
                 metadata={"from": old, "to": obj.status},
                 request=request,
             )
+
+
+@admin.register(Application)
+class ApplicationAdmin(admin.ModelAdmin):
+    """Faqat ko'rish: arizalarni tashkilot API orqali ko'rib chiqadi."""
+
+    list_display = ("listing", "organization", "name", "status", "created_at")
+    list_filter = ("status",)
+    search_fields = ("listing__title", "organization__name", "name")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -159,4 +159,57 @@ class SavedListing(models.Model):
 
     def __str__(self):
         return f"{self.user_id} -> {self.listing_id}"
+
+
+class ApplicationStatus(models.TextChoices):
+    NEW = "new", "Yangi"
+    CONTACTED = "contacted", "Bog'lanildi"
+    ACCEPTED = "accepted", "Qabul qilindi"
+    REJECTED = "rejected", "Rad etildi"
+    WITHDRAWN = "withdrawn", "Qaytarib olindi"
+
+
+ACTIVE_APPLICATION_STATUSES = (ApplicationStatus.NEW, ApplicationStatus.CONTACTED)
+
+
+class Application(models.Model):
+    """E'longa ariza. Foydalanuvchi o'zi kiritgan ism, telefon va xabarni tashkilotga yuboradi.
+    Bir foydalanuvchining bir e'longa bir vaqtda bitta faol (yangi / bog'lanildi) arizasi bo'ladi."""
+
+    listing = models.ForeignKey(Listing, on_delete=models.PROTECT, related_name="applications")
+    # Tashkilot e'londan nusxalanadi: tashkilot arizalarini tez va xavfsiz saralash uchun.
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, related_name="applications"
+    )
+    applicant = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    name = models.CharField("ism", max_length=100)
+    phone = models.CharField("telefon", max_length=20)
+    message = models.TextField("xabar", blank=True, max_length=1000)
+    status = models.CharField(
+        max_length=10, choices=ApplicationStatus.choices, default=ApplicationStatus.NEW
+    )
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    handled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["organization", "status"], name="application_org_status_idx")
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["listing", "applicant"],
+                condition=models.Q(status__in=["new", "contacted"]),
+                name="one_active_application_per_user_listing",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.listing_id}: {self.name} ({self.status})"
     

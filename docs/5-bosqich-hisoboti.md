@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–3-qadam, arizalarsiz)
+# 5-bosqich: Marketplace backend — hisobot (1–3-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -61,6 +61,28 @@
   tashkilot uchun ahamiyatsiz).
 - Testlar: 13 ta yangi (`tests/marketplace/test_saved.py`).
 
+## 3-qadam: arizalar
+- Model `Application`: e'lon, tashkilot (e'londan nusxalanadi), ariza egasi, ism, telefon, xabar, holat
+  (`new`, `contacted`, `accepted`, `rejected`, `withdrawn`), kim va qachon ko'rib chiqqani.
+- Foydalanuvchi (kirgan bo'lishi shart):
+  - `POST /api/v1/catalog/listings/<slug>/applications/` — ariza yuborish (faqat nashr etilgan e'longa; soatiga 10 ta).
+  - `GET /api/v1/me/applications/` (`?status=`) — o'z arizalarim.
+  - `POST /api/v1/me/applications/<id>/withdraw/` — qaytarib olish (faqat yangi/bog'lanilgan; takrori zararsiz).
+- Takroriy ariza: bir foydalanuvchining bir e'longa bir vaqtda bitta faol (yangi/bog'lanildi) arizasi bo'ladi (bazada ham
+  cheklangan). Ikkinchisiga `409 application_exists` va tushunarli xabar qaytadi. Yakunlangan yoki qaytarilgandan keyin
+  qayta yuborish mumkin.
+- Tashkilot (`/api/v1/organizations/<org_id>/applications/`):
+  - `GET` ro'yxat (`?status=`, `?listing=<id>`), `GET <id>/` — ism, telefon, xabarni ko'radi; ariza egasi akkaunti ko'rinmaydi.
+  - `POST <id>/status/` — `contacted`, `accepted`, `rejected`. O'tishlar: yangi → bog'lanildi → qabul/rad; yangi → qabul/rad.
+    Qabul, rad va qaytarilgan holat o'zgarmaydi (`409 invalid_transition`); bir xil holatni takrorlash zararsiz.
+- Ruxsatlar: ko'rish va boshqarish — egasi, direktor, administrator. Hisobchi va o'qituvchida yo'q (`403`).
+  Boshqa tashkilot arizasiga murojaat `404`. Arizalar CRM obunasiga bog'liq emas.
+- O'z tashkilotining e'loniga ariza yuborib bo'lmaydi (`own_listing`).
+- Audit: `application.created`, `application.status_changed`, `application.withdrawn`.
+- Admin: faqat ko'rish.
+- Testlar: 26 ta yangi (`tests/marketplace/test_applications.py`).
+
 ## Hali yo'q (keyingi qadamlar)
-- 3: arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
-  moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.
+- Arizani tashkilotga xabar (email/SMS/push) qilish 8-bosqichda; arizani CRM mijoziga aylantirish ham o'sha yerda.
+- 4: moderatsiya va shikoyatlar (shundan keyin nashr moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.
+- 

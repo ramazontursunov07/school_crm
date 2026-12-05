@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import catalog, reviews, saved, views
+from . import applications, catalog, reviews, saved, views
 
 urlpatterns = [
     path("catalog/listings/", catalog.CatalogListView.as_view(), name="catalog-list"),
@@ -9,6 +9,12 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/my-review/", reviews.MyReviewView.as_view(), name="review-mine"),
     path("catalog/listings/<slug:slug>/save/", saved.SaveListingView.as_view(), name="saved-toggle"),
     path("me/saved-listings/", saved.SavedListingListView.as_view(), name="saved-list"),
+    path("catalog/listings/<slug:slug>/applications/", applications.ApplicationCreateView.as_view(), name="application-create"),
+    path("me/applications/", applications.MyApplicationListView.as_view(), name="application-mine"),
+    path("me/applications/<int:pk>/withdraw/", applications.MyApplicationWithdrawView.as_view(), name="application-withdraw"),
+    path("organizations/<int:org_id>/applications/", applications.OrgApplicationListView.as_view(), name="application-list"),
+    path("organizations/<int:org_id>/applications/<int:pk>/", applications.OrgApplicationDetailView.as_view(), name="application-detail"),
+    path("organizations/<int:org_id>/applications/<int:pk>/status/", applications.OrgApplicationStatusView.as_view(), name="application-status"),
     path("catalog/options/", catalog.CatalogOptionsView.as_view(), name="catalog-options"),
     path("organizations/<int:org_id>/listings/", views.ListingListCreateView.as_view(), name="listing-list"),
     path("organizations/<int:org_id>/listings/<int:pk>/", views.ListingDetailView.as_view(), name="listing-detail"),

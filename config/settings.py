@@ -132,6 +132,7 @@ REST_FRAMEWORK = {
         "public_catalog": "120/min",
         "review_write": "30/hour",
         "saved_write": "120/hour",
+        "application_create": "10/hour",
         "invoice_create": "20/hour",
         "billing_webhook": "120/min",
         "admin_login_ip": "10/min",
@@ -152,6 +153,7 @@ SPECTACULAR_SETTINGS = {
         "SubscriptionStatusEnum": "apps.billing.models.SubscriptionStatus",
         "ListingStatusEnum": "apps.marketplace.models.ListingStatus",
         "ReviewStatusEnum": "apps.marketplace.models.ReviewStatus",
+        "ApplicationStatusEnum": "apps.marketplace.models.ApplicationStatus",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"
