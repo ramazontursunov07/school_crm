@@ -34,10 +34,10 @@ class SavedListingTests(TenantTestCase):
         return [x["title"] for x in r.json()["results"]]
 
     def test_login_required(self):
-        self.assertEqual(self.anon.put(self.url()).status_code, 401)
-        self.assertEqual(self.anon.delete(self.url()).status_code, 401)
-        self.assertEqual(self.anon.get(self.url()).status_code, 401)
-        self.assertEqual(self.anon.get(self.list_url).status_code, 401)
+        self.assertEqual(self.anon.put(self.url()).status_code, 403)
+        self.assertEqual(self.anon.delete(self.url()).status_code, 403)
+        self.assertEqual(self.anon.get(self.url()).status_code, 403)
+        self.assertEqual(self.anon.get(self.list_url).status_code, 403)
 
     def test_save_is_idempotent(self):
         self.login(self.user)

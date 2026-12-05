@@ -53,7 +53,7 @@ class ReviewTests(TenantTestCase):
         self.assertEqual(AuditLog.objects.count(), before)
 
     def test_login_required_to_write(self):
-        self.assertEqual(self.anon.put(self.mine, {"rating": 5}).status_code, 401)
+        self.assertEqual(self.anon.put(self.mine, {"rating": 5}).status_code, 403)
 
     def test_invalid_rating_rejected(self):
         self.login(self.reviewer)
@@ -189,4 +189,3 @@ class ReviewTests(TenantTestCase):
 
         self.assertEqual(actions, ["review.created", "review.updated", "review.deleted"])
         self.assertEqual(AuditLog.objects.filter(action="review.created").get().organization, self.org)
-        

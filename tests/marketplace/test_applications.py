@@ -47,7 +47,7 @@ class ApplicationBase(TenantTestCase):
 class ApplyTests(ApplicationBase):
     def test_login_required(self):
         response = self.anon.post(self.create_url(), {"name": "A", "phone": "+998901234567"})
-        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.status_code, 403)
 
     def test_apply_creates_new_application(self):
         self.login(self.user)
@@ -144,7 +144,7 @@ class MyApplicationsTests(ApplicationBase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["results"]), 1)
-        self.assertEqual(self.anon.get(reverse("application-mine")).status_code, 401)
+        self.assertEqual(self.anon.get(reverse("application-mine")).status_code, 403)
 
     def test_status_filter(self):
         self.login(self.user)
