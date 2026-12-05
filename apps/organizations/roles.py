@@ -34,6 +34,8 @@ MEMBERS_MANAGE = "members.manage"
 AUDIT_VIEW = "audit.view"
 BILLING_VIEW = "billing.view"
 BILLING_MANAGE = "billing.manage"
+LISTING_VIEW = "listing.view"
+LISTING_MANAGE = "listing.manage"
 
 _ALL = frozenset(
     {
@@ -47,15 +49,18 @@ _ALL = frozenset(
         AUDIT_VIEW,
         BILLING_VIEW,
         BILLING_MANAGE,
+        LISTING_VIEW,
+        LISTING_MANAGE,
     }
 )
-_READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW})
+_READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW, LISTING_VIEW})
 
 ROLE_PERMISSIONS = {
     Role.OWNER: _ALL,
     # Obuna va to'lov: boshqarish faqat egasida, ko'rish direktor va hisobchida ham.
     Role.DIRECTOR: _ALL - {ORG_MANAGE, BILLING_MANAGE},
-    Role.ADMIN: _READ_ONLY | {BRANCH_MANAGE, MEMBERS_INVITE, MEMBERS_MANAGE},
+    Role.ADMIN: _READ_ONLY
+    | {BRANCH_MANAGE, MEMBERS_INVITE, MEMBERS_MANAGE, LISTING_MANAGE},
     Role.ACCOUNTANT: _READ_ONLY | {BILLING_VIEW},
     Role.TEACHER: _READ_ONLY,
 }

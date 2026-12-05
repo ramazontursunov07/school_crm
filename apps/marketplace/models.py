@@ -1,0 +1,99 @@
+import secrets
+
+from django.conf import settings
+from django.db import models
+from django.utils.text import slugify
+
+from apps.organizations.models import Organization
+
+
+class Region(models.TextChoices):
+    TASHKENT_CITY = "tashkent_city", "Toshkent shahri"
+    TASHKENT = "tashkent", "Toshkent viloyati"
+    ANDIJAN = "andijan", "Andijon"
+    BUKHARA = "bukhara", "Buxoro"
+    FERGANA = "fergana", "Farg'ona"
+    JIZZAKH = "jizzakh", "Jizzax"
+    KHOREZM = "khorezm", "Xorazm"
+    NAMANGAN = "namangan", "Namangan"
+    NAVOIY = "navoiy", "Navoiy"
+    KASHKADARYA = "kashkadarya", "Qashqadaryo"
+    SAMARKAND = "samarkand", "Samarqand"
+    SIRDARYA = "sirdarya", "Sirdaryo"
+    SURKHANDARYA = "surkhandarya", "Surxondaryo"
+    KARAKALPAKSTAN = "karakalpakstan", "Qoraqalpog'iston"
+
+
+class ListingKind(models.TextChoices):
+    CENTER = "center", "O'quv markazi"
+    SCHOOL = "school", "Maktab"
+    TEACHER = "teacher", "Ustoz"
+    COURSE = "course", "Kurs"
+
+
+class ListingStatus(models.TextChoices):
+    DRAFT = "draft", "Qoralama"
+    PUBLISHED = "published", "Nashr etilgan"
+    ARCHIVED = "archived", "Arxivlangan"
+
+
+def generate_listing_slug(title):
+    base = slugify(title)[:80] or "elon"
+    slug = base
+    while Listing.objects.filter(slug=slug).exists():
+        slug = f"{base}-{secrets.token_hex(3)}"
+    return slug
+
+
+class Listing(models.Model):
+    """Marketplace e'loni. Har bir e'lon bitta tashkilotga tegishli."""
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="listings"
+    )
+    kind = models.CharField("turi", max_length=10, choices=ListingKind.choices)
+    title = models.CharField("sarlavha", max_length=200)
+    slug = models.SlugField(max_length=100, unique=True, editable=False)
+    description = models.TextField("tavsif", blank=True, max_length=5000)
+    region = models.CharField("hudud", max_length=20, choices=Region.choices)
+    city = models.CharField("shahar/tuman", max_length=100, blank=True)
+    address = models.CharField("manzil", max_length=300, blank=True)
+    phone = models.CharField("telefon", max_length=20, blank=True)
+    price_from = models.DecimalField(
+        "narx (dan)", max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    currency = models.CharField(max_length=3, default="UZS")
+    status = models.CharField(
+        max_length=10, choices=ListingStatus.choices, default=ListingStatus.DRAFT
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["status", "region", "kind"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(price_from__isnull=True)
+                | models.Q(price_from__gte=0),
+                name="listing_price_non_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = generate_listing_slug(self.title)
+        super().save(*args, **kwargs)
+        

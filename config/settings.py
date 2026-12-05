@@ -30,7 +30,8 @@ INSTALLED_APPS = [
     "apps.organizations",
     "apps.audit",
     "apps.family",
-    "apps.billing"
+    "apps.billing",
+    "apps.marketplace",
 ]
 
 MIDDLEWARE = [
