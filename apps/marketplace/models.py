@@ -96,4 +96,46 @@ class Listing(models.Model):
         if not self.slug:
             self.slug = generate_listing_slug(self.title)
         super().save(*args, **kwargs)
-        
+
+
+class ReviewStatus(models.TextChoices):
+    VISIBLE = "visible", "Ko'rinadi"
+    HIDDEN = "hidden", "Yashirilgan"
+
+
+class Review(models.Model):
+    """E'longa sharh. Bir foydalanuvchi bir e'longa bitta sharh qoldiradi
+    (qayta yuborsa, sharh yangilanadi). Yashirish faqat admin (moderatsiya) qo'lida."""
+
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="reviews")
+    # Foydalanuvchi o'chirilsa, sharh qoladi (muallifsiz).
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    rating = models.PositiveSmallIntegerField("baho")
+    text = models.TextField("matn", blank=True, max_length=2000)
+    status = models.CharField(
+        max_length=10, choices=ReviewStatus.choices, default=ReviewStatus.VISIBLE
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["listing", "status"], name="review_listing_status_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["listing", "author"], name="one_review_per_author_per_listing"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(rating__gte=1, rating__lte=5),
+                name="review_rating_1_to_5",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.listing_id}: {self.rating}"
+    

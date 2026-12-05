@@ -2,7 +2,7 @@
 
 from decimal import Decimal, InvalidOperation
 
-from django.db.models import Q
+from django.db.models import Avg, Count, Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers
 from rest_framework.exceptions import ValidationError
@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from apps.billing.throttles import CatalogThrottle
 
-from .models import Listing, ListingKind, ListingStatus, Region
+from .models import Listing, ListingKind, ListingStatus, Region, ReviewStatus
 
 ORDERINGS = {
     "newest": ("-published_at", "-id"),
@@ -27,15 +27,25 @@ class PublicListingSerializer(serializers.ModelSerializer):
 
     organization_name = serializers.CharField(source="organization.name")
     region_display = serializers.CharField(source="get_region_display")
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
         fields = [
             "slug", "kind", "title", "description", "region", "region_display",
             "city", "address", "phone", "price_from", "currency",
-            "organization_name", "published_at",
+            "organization_name", "published_at", "rating_avg", "rating_count",
         ]
         read_only_fields = fields
+
+    def get_rating_avg(self, listing) -> float | None:
+        # `public_queryset()` hisoblab qo'ygan (qo'shimcha so'rov yo'q).
+        value = getattr(listing, "rating_avg", None)
+        return None if value is None else round(float(value), 1)
+
+    def get_rating_count(self, listing) -> int:
+        return getattr(listing, "rating_count", 0)
 
 
 class _ChoiceSerializer(serializers.Serializer):
@@ -50,9 +60,15 @@ class CatalogOptionsSerializer(serializers.Serializer):
 
 
 def public_queryset():
-    return Listing.objects.filter(
-        status=ListingStatus.PUBLISHED, organization__is_active=True
-    ).select_related("organization")
+    visible = Q(reviews__status=ReviewStatus.VISIBLE)
+    return (
+        Listing.objects.filter(status=ListingStatus.PUBLISHED, organization__is_active=True)
+        .select_related("organization")
+        .annotate(
+            rating_avg=Avg("reviews__rating", filter=visible),
+            rating_count=Count("reviews", filter=visible),
+        )
+    )
 
 
 def _decimal(params, name):

@@ -130,6 +130,7 @@ REST_FRAMEWORK = {
         "family_accept": "10/hour",
         "family_invite": "20/hour",
         "public_catalog": "120/min",
+        "review_write": "30/hour",
         "invoice_create": "20/hour",
         "billing_webhook": "120/min",
         "admin_login_ip": "10/min",
@@ -148,6 +149,8 @@ SPECTACULAR_SETTINGS = {
         "FamilyRoleEnum": "apps.family.models.FamilyRole",
         "InvitationStatusEnum": "apps.organizations.models.InvitationStatus",
         "SubscriptionStatusEnum": "apps.billing.models.SubscriptionStatus",
+        "ListingStatusEnum": "apps.marketplace.models.ListingStatus",
+        "ReviewStatusEnum": "apps.marketplace.models.ReviewStatus",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"

@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–2-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–3-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -30,7 +30,24 @@
 - Ro'yxat bitta so'rovda olinadi (N+1 yo'q), sahifalash 20 tadan.
 - Testlar: jami 421 ta, hammasi o'tdi.
 
+## 3-qadam: sharhlar (saqlanganlar va arizalar keyingi qismlarda)
+- Model `Review`: baho 1–5, matn (ixtiyoriy, 2000 belgigacha), holat (`visible`, `hidden`).
+  Bir foydalanuvchi bir e'longa **bitta** sharh qoldiradi: bazada cheklangan (`one_review_per_author_per_listing`),
+  baho oralig'i ham bazada tekshiriladi.
+- API:
+  - `GET /api/v1/catalog/listings/<slug>/reviews/` — kirishsiz, faqat ko'rinadigan sharhlar (sahifalangan).
+  - `GET/PUT/DELETE /api/v1/catalog/listings/<slug>/my-review/` — faqat kirgan foydalanuvchi.
+    `PUT` sharh yo'q bo'lsa yaratadi (`201`), bor bo'lsa yangilaydi (`200`); takroriy bir xil so'rov hech narsani o'zgartirmaydi.
+- Qoidalar: faqat nashr etilgan e'longa; **o'z tashkiloti** e'loniga sharh yozib bo'lmaydi (`own_listing`);
+  moderator yashirgan sharhni muallif tahrirlay ham, o'chira ham olmaydi (`review_hidden`); yozish/o'chirish
+  soatiga 30 ta (`review_write`).
+- Ommaviy javobda faqat muallifning ismi (`first_name`, bo'lmasa «Foydalanuvchi»); login, email, telefon, ID chiqmaydi.
+- Katalogda `rating_avg` (bir kasr) va `rating_count` bor; yashirilgan sharhlar hisobga olinmaydi. Qo'shimcha so'rov yo'q.
+- Admin: sharh holatini (ko'rinadi/yashirilgan) o'zgartirish mumkin, matnni emas; qo'shish va o'chirish yopiq;
+  o'zgarish `review.moderated` bilan jurnalga yoziladi. Yozish/yangilash/o'chirish ham jurnalga yoziladi.
+- Foydalanuvchi o'chirilsa, sharh muallifsiz qoladi.
+- Testlar: 21 ta yangi (`tests/marketplace/test_reviews.py`, `test_review_admin.py`).
+
 ## Hali yo'q (keyingi qadamlar)
-- 3: sharhlar, saqlanganlar, arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
+- 3: saqlanganlar, arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
   moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.
-- 
