@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–2-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -18,9 +18,19 @@
 - Har bir harakat audit jurnaliga yoziladi (`listing.created/updated/published/...`).
 - Testlar: 12 ta yangi, jami 409 ta — hammasi o'tdi. API sxemasi ogohlantirishsiz.
 
+## 2-qadam: ommaviy katalog
+- Kirishsiz ochiq API (IP bo'yicha cheklangan, `public_catalog`):
+  - `GET /api/v1/catalog/listings/` — faqat **nashr etilgan** va faol tashkilotning e'lonlari
+  - `GET /api/v1/catalog/listings/<slug>/` — bitta e'lon
+  - `GET /api/v1/catalog/options/` — filtr qiymatlari (turlar, hududlar, saralashlar)
+- Filtrlar: `q` (sarlavha, tavsif, shahar, tashkilot nomi), `kind`, `region`, `city`,
+  `price_min`, `price_max`; saralash `ordering` = `newest`, `oldest`, `price_asc`, `price_desc`.
+  Noto'g'ri qiymat `400`. Qidiruvdagi `%` va `_` oddiy belgi sifatida qidiriladi.
+- Ommaviy javobda tashkilot ID'si, yaratuvchi va holat yo'q; faqat tashkilot nomi ko'rinadi.
+- Ro'yxat bitta so'rovda olinadi (N+1 yo'q), sahifalash 20 tadan.
+- Testlar: jami 421 ta, hammasi o'tdi.
+
 ## Hali yo'q (keyingi qadamlar)
-- 2: ommaviy katalog (qidiruv, filtr, hudud bo'yicha saralash) — hozir nashr etilgan e'lonni
-  hech kim ko'ra olmaydi.
 - 3: sharhlar, saqlanganlar, arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
   moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.
 - 
