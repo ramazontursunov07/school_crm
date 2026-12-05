@@ -131,6 +131,7 @@ REST_FRAMEWORK = {
         "family_invite": "20/hour",
         "public_catalog": "120/min",
         "review_write": "30/hour",
+        "saved_write": "120/hour",
         "invoice_create": "20/hour",
         "billing_webhook": "120/min",
         "admin_login_ip": "10/min",

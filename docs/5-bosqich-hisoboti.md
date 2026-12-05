@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–3-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–3-qadam, arizalarsiz)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -48,6 +48,19 @@
 - Foydalanuvchi o'chirilsa, sharh muallifsiz qoladi.
 - Testlar: 21 ta yangi (`tests/marketplace/test_reviews.py`, `test_review_admin.py`).
 
+## 3-qadam: saqlanganlar
+- Model `SavedListing` (foydalanuvchi + e'lon). Bir e'lon bir foydalanuvchi uchun bir marta saqlanadi (bazada cheklangan).
+- API (faqat kirgan foydalanuvchi):
+  - `GET /api/v1/me/saved-listings/` — saqlaganlarim, oxirgi saqlanganlari birinchi, sahifalangan; e'lon ommaviy ko'rinishda
+    (reyting va `saved_at` bilan).
+  - `GET/PUT/DELETE /api/v1/catalog/listings/<slug>/save/` — holat, saqlash (`201`/`200`), olib tashlash (`204`). Takrorlash xavfsiz.
+- Faqat nashr etilgan e'lonni saqlash mumkin. Keyin e'lon nashrdan olinsa yoki tashkilot faolsizlansa, u ro'yxatda
+  ko'rinmaydi, lekin yozuv o'chmaydi va foydalanuvchi uni baribir olib tashlay oladi.
+- Cheklov: bir foydalanuvchi ko'pi bilan 200 ta e'lon saqlaydi; yozish soatiga 120 ta (`saved_write`).
+- Foydalanuvchi yoki e'lon o'chirilsa, saqlanganlik yozuvi ham o'chadi. Harakatlar audit jurnaliga yozilmaydi (shaxsiy,
+  tashkilot uchun ahamiyatsiz).
+- Testlar: 13 ta yangi (`tests/marketplace/test_saved.py`).
+
 ## Hali yo'q (keyingi qadamlar)
-- 3: saqlanganlar, arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
+- 3: arizalar. 4: moderatsiya va shikoyatlar (shundan keyin nashr
   moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.

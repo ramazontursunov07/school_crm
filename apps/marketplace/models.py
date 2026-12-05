@@ -138,4 +138,25 @@ class Review(models.Model):
 
     def __str__(self):
         return f"{self.listing_id}: {self.rating}"
+
+
+class SavedListing(models.Model):
+    """Foydalanuvchi saqlagan e'lon. Bir e'lon bir foydalanuvchi uchun bir marta saqlanadi."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_listings"
+    )
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="saved_by")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "listing"], name="one_saved_per_user_listing"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} -> {self.listing_id}"
     
