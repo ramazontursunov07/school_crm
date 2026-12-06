@@ -438,4 +438,21 @@ class PromotionPayment(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("To'lov yozuvini o'chirib bo'lmaydi.")
-    
+
+
+class ListingDailyStat(models.Model):
+    """E'lonning kunlik ko'rishlari. Har ko'rish alohida yozilmaydi: kuniga bitta qator,
+    hisoblagich oshiriladi (jadval cheksiz o'smaydi). Shaxsiy ma'lumot saqlanmaydi."""
+
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="daily_stats")
+    date = models.DateField()
+    views = models.PositiveIntegerField(default=0)
+    # Shundan reklama qilinayotgan paytdagi ko'rishlar (reklama natijasi).
+    promoted_views = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-date"]
+        constraints = [
+            models.UniqueConstraint(fields=["listing", "date"], name="one_stat_row_per_listing_day"),
+        ]
+        

@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–5-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–6-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -140,7 +140,27 @@ CRM obunasi tugagan bo'lsa ham reklama buyurtma bera oladi.
 pulni qaytarish va reklama muddati tugash haqida bildirishnoma yo'q (8-bosqich); reklama kelajak sanaga
 rejalashtirilmaydi (to'lovdan boshlanadi); e'lon bloklansa, to'langan reklama muddati o'z-o'zidan qaytarilmaydi.
 
+## 6-qadam: e'lon statistikasi
+- **Ko'rishlar:** ommaviy e'lon sahifasi (`GET /catalog/listings/<slug>/`) ochilganda sanaladi; ro'yxat
+  va qidiruv sanalmaydi. Bir mehmon (IP + brauzer) bir e'lonni soatiga bir marta hisoblanadi, sahifani
+  yangilash raqamni oshirmaydi. Bazada kuniga **bitta qator** (`ListingDailyStat`) va hisoblagich:
+  jadval cheksiz o'smaydi, IP va boshqa shaxsiy ma'lumot saqlanmaydi (kesh kaliti uchun xeshlanadi).
+  Statistika xatosi sahifa ochilishiga halal bermaydi.
+- **Reklama natijasi:** e'lon reklama qilinayotgan paytdagi ko'rishlar `promoted_views` da alohida.
+- **Tashkilot uchun API** (hammasi `?days=1..365`, standart 30; ruxsat: e'lonlarni ko'ra oladigan rollar):
+  - `GET /organizations/<id>/listings/<id>/stats/` — jami (`views`, `promoted_views`, `saves`,
+    `applications`, `reviews`) va kunma-kun qator (bo'sh kunlar 0 bilan).
+  - `GET /organizations/<id>/listings/stats/` — barcha e'lonlar bo'yicha jami va har e'lon uchun yig'ma
+    (ko'rishlar bo'yicha tartiblangan).
+- Saqlashlar, arizalar va sharhlar mavjud jadvallardan sanaladi (shu davrda **yaratilganlar**; keyin
+  bekor qilingani yoki qaytarib olingani hisobdan chiqarilmaydi, yashirilgan sharh sanalmaydi).
+- Obunasi tugagan tashkilot va arxivlangan e'lon ham statistikani ko'radi. Boshqa tashkilot — `404`.
+- Testlar: 14 ta yangi, jami 561 ta, hammasi o'tdi.
+- **Cheklovlar:** soatlik takrorni filtrlash kesh orqali ishlaydi; hozir kesh jarayon xotirasida, shuning
+  uchun bir nechta gunicorn jarayonida bir mehmon har jarayonda bir marta sanalishi mumkin (9-bosqichda umumiy
+  kesh). Botlarni to'liq ajratib bo'lmaydi: bu taxminiy ko'rsatkich.
+
 ## Hali yo'q (keyingi qadamlar)
 - Moderator uchun alohida ro'l va API (hozir faqat admin panel). Shikoyat haqida moderatorga bildirishnoma: 8-bosqich.
-- 6: e'lon statistikasi (ko'rishlar, saqlashlar, arizalar, reklama natijasi).
+- Platforma administratori uchun umumiy statistika paneli.
 - 

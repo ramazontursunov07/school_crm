@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from apps.billing.throttles import CatalogThrottle
 
+from . import stats
 from .models import (
     Listing,
     ListingKind,
@@ -170,6 +171,11 @@ class CatalogDetailView(_PublicMixin, generics.RetrieveAPIView):
 
     def get_queryset(self):
         return public_queryset()
+
+    def retrieve(self, request, *args, **kwargs):
+        listing = self.get_object()
+        stats.record_view(request, listing)
+        return Response(self.get_serializer(listing).data)
 
 
 class CatalogOptionsView(_PublicMixin, APIView):

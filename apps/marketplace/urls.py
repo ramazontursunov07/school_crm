@@ -1,8 +1,10 @@
 from django.urls import path
 
-from . import ads, applications, catalog, moderation, reviews, saved, views
+from . import ads, applications, catalog, moderation, reviews, saved, stats, views
 
 urlpatterns = [
+    path("organizations/<int:org_id>/listings/stats/", stats.OrgStatsView.as_view(), name="org-stats"),
+    path("organizations/<int:org_id>/listings/<int:pk>/stats/", stats.ListingStatsView.as_view(), name="listing-stats"),
     path("catalog/placements/", ads.PlacementListView.as_view(), name="placement-list"),
     path("catalog/placements/<slug:code>/listings/", ads.PlacementListingsView.as_view(), name="placement-listings"),
     path("organizations/<int:org_id>/promotions/", ads.PromotionListCreateView.as_view(), name="promotion-list"),
