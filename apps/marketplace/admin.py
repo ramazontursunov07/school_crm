@@ -154,3 +154,124 @@ class ReportAdmin(admin.ModelAdmin):
             )
             count += 1
         self.message_user(request, f"Asossiz deb yopildi: {count} ta.", messages.SUCCESS)
+
+
+# --- Reklama (5-bosqich) -----------------------------------------------------
+from django import forms as _forms  # noqa: E402
+from django.http import HttpResponseRedirect  # noqa: E402
+from django.utils import timezone as _tz  # noqa: E402
+from rest_framework.exceptions import APIException  # noqa: E402
+
+from . import promotions as _promotions  # noqa: E402
+from .models import (  # noqa: E402
+    AdPlacement,
+    Promotion,
+    PromotionInvoice,
+    PromotionPayment,
+)
+
+
+@admin.register(AdPlacement)
+class AdPlacementAdmin(admin.ModelAdmin):
+    list_display = ("code", "name", "max_slots", "price_per_day", "currency", "max_days", "is_active")
+    list_filter = ("is_active",)
+
+    def has_delete_permission(self, request, obj=None):
+        return False  # buyurtmalar bog'langan; faolsizlantiring
+
+
+@admin.register(Promotion)
+class PromotionAdmin(admin.ModelAdmin):
+    """Faqat ko'rish: holat to'lov orqali o'zgaradi."""
+
+    list_display = ("listing", "organization", "placement", "days", "status", "starts_at", "ends_at")
+    list_filter = ("status", "placement")
+    search_fields = ("listing__title", "organization__name", "invoice__number")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PromotionInvoice)
+class PromotionInvoiceAdmin(admin.ModelAdmin):
+    list_display = ("number", "promotion", "amount", "currency", "status", "created_at", "paid_at")
+    list_filter = ("status",)
+    search_fields = ("number", "promotion__organization__name")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class ManualPromotionPaymentForm(_forms.ModelForm):
+    class Meta:
+        model = PromotionPayment
+        fields = ["invoice", "amount", "method", "external_id", "paid_at", "note"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "invoice" in self.fields:
+            self.fields["invoice"].queryset = PromotionInvoice.objects.filter(
+                status=PromotionInvoice.Status.OPEN
+            )
+            self.fields["paid_at"].initial = _tz.now
+
+    def clean_method(self):
+        if self.cleaned_data["method"] == PromotionPayment.Method.ONLINE:
+            raise _forms.ValidationError("Onlayn to'lov qo'lda kiritilmaydi.")
+        return self.cleaned_data["method"]
+
+    def clean_paid_at(self):
+        if self.cleaned_data["paid_at"] > _tz.now():
+            raise _forms.ValidationError("To'lov vaqti kelajakda bo'lishi mumkin emas.")
+        return self.cleaned_data["paid_at"]
+
+    def clean(self):
+        data = super().clean()
+        invoice, amount = data.get("invoice"), data.get("amount")
+        if invoice and amount is not None and amount != invoice.amount:
+            self.add_error("amount", f"Summa mos emas: kutilgan {invoice.amount}.")
+        return data
+
+
+@admin.register(PromotionPayment)
+class PromotionPaymentAdmin(admin.ModelAdmin):
+    """Qo'lda to'lovni tasdiqlash: yozuv `promotions.record_payment` orqali o'tadi."""
+
+    form = ManualPromotionPaymentForm
+    list_display = ("external_id", "invoice", "amount", "currency", "method", "provider", "paid_at")
+    list_filter = ("method", "provider")
+    search_fields = ("external_id", "invoice__number")
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changeform_view(self, request, *args, **kwargs):
+        try:
+            return super().changeform_view(request, *args, **kwargs)
+        except APIException as error:
+            self.message_user(request, str(error.detail), level=messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
+    def save_model(self, request, obj, form, change):
+        payment, _ = _promotions.record_payment(
+            invoice=obj.invoice, amount=obj.amount, currency=obj.invoice.currency,
+            method=obj.method, external_id=obj.external_id, paid_at=obj.paid_at,
+            note=obj.note, recorded_by=request.user, request=request,
+        )
+        obj.pk, obj._state.adding = payment.pk, False
+        obj.currency, obj.provider = payment.currency, payment.provider

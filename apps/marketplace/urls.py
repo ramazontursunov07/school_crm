@@ -1,8 +1,14 @@
 from django.urls import path
 
-from . import applications, catalog, moderation, reviews, saved, views
+from . import ads, applications, catalog, moderation, reviews, saved, views
 
 urlpatterns = [
+    path("catalog/placements/", ads.PlacementListView.as_view(), name="placement-list"),
+    path("catalog/placements/<slug:code>/listings/", ads.PlacementListingsView.as_view(), name="placement-listings"),
+    path("organizations/<int:org_id>/promotions/", ads.PromotionListCreateView.as_view(), name="promotion-list"),
+    path("organizations/<int:org_id>/promotions/<int:pk>/", ads.PromotionDetailView.as_view(), name="promotion-detail"),
+    path("organizations/<int:org_id>/promotions/<int:pk>/cancel/", ads.PromotionCancelView.as_view(), name="promotion-cancel"),
+    path("marketplace/webhooks/<slug:provider>/", ads.AdsWebhookView.as_view(), name="ads-webhook"),
     path("catalog/listings/", catalog.CatalogListView.as_view(), name="catalog-list"),
     path("catalog/listings/<slug:slug>/", catalog.CatalogDetailView.as_view(), name="catalog-detail"),
     path("catalog/listings/<slug:slug>/reviews/", reviews.ReviewListView.as_view(), name="review-list"),

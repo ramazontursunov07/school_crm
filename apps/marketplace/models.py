@@ -88,7 +88,7 @@ class Listing(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(price_from__isnull=True)
-                | models.Q(price_from__gte=0),
+                          | models.Q(price_from__gte=0),
                 name="listing_price_non_negative",
             ),
         ]
@@ -264,7 +264,7 @@ class Report(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(listing__isnull=False, review__isnull=True)
-                | models.Q(listing__isnull=True, review__isnull=False),
+                          | models.Q(listing__isnull=True, review__isnull=False),
                 name="report_exactly_one_target",
             ),
             # Bir foydalanuvchi bir e'lon/sharh haqida bir vaqtda bitta ochiq shikoyat yuboradi.
@@ -282,4 +282,160 @@ class Report(models.Model):
 
     def __str__(self):
         return f"{self.pk}: {self.reason} ({self.status})"
+
+
+# --- Pullik e'lonlar va reklama joylari (5-bosqich) ---------------------------
+# CRM obunasidan ALOHIDA jadvallar: bu pul `apps.billing` ga yozilmaydi va
+# tashkilotning CRM obunasiga ta'sir qilmaydi.
+
+AD_PRICE_DIGITS = 14
+
+
+class AdPlacement(models.Model):
+    """Reklama joyi (masalan, bosh sahifa tepasi). Platforma administratori boshqaradi."""
+
+    code = models.SlugField("kodi", max_length=40, unique=True)
+    name = models.CharField("nomi", max_length=100)
+    description = models.CharField("tavsif", max_length=300, blank=True)
+    max_slots = models.PositiveSmallIntegerField("joylar soni", default=3)
+    price_per_day = models.DecimalField("kunlik narx", max_digits=AD_PRICE_DIGITS, decimal_places=2)
+    currency = models.CharField(max_length=3, default="UZS")
+    max_days = models.PositiveSmallIntegerField("eng ko'p kun", default=30)
+    is_active = models.BooleanField("faol", default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(max_slots__gte=1), name="placement_slots_positive"),
+            models.CheckConstraint(condition=models.Q(price_per_day__gt=0), name="placement_price_positive"),
+            models.CheckConstraint(
+                condition=models.Q(max_days__gte=1, max_days__lte=365), name="placement_max_days_range"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class PromotionStatus(models.TextChoices):
+    PENDING = "pending", "To'lov kutilmoqda"
+    ACTIVE = "active", "Faol"
+    CANCELLED = "cancelled", "Bekor qilingan"
+    EXPIRED = "expired", "Muddati tugagan"
+    # To'lov keldi, lekin joy band bo'lib qolgan: pul qaytariladi (qo'lda).
+    REFUND_REQUIRED = "refund_required", "Pul qaytarilishi kerak"
+
+
+class Promotion(models.Model):
+    """E'lonni reklama joyida ko'rsatish buyurtmasi. To'lov kelgach `days` kun ishlaydi.
+    Muddat tugashi saqlanmaydi, sanalardan hisoblanadi (`ends_at`)."""
+
+    listing = models.ForeignKey(Listing, on_delete=models.PROTECT, related_name="promotions")
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="promotions")
+    placement = models.ForeignKey(AdPlacement, on_delete=models.PROTECT, related_name="promotions")
+    days = models.PositiveSmallIntegerField("kunlar")
+    status = models.CharField(max_length=20, choices=PromotionStatus.choices, default=PromotionStatus.PENDING)
+    # To'lov kutilayotganda joy shu vaqtgacha band qilinadi.
+    reserved_until = models.DateTimeField(null=True, blank=True)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["placement", "status", "ends_at"])]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(days__gte=1, days__lte=365), name="promotion_days_range"),
+            # Bitta e'lon bitta joyda bir vaqtda bitta ochiq (kutilayotgan/faol) buyurtmaga ega.
+            models.UniqueConstraint(
+                fields=["listing", "placement"],
+                condition=models.Q(status__in=["pending", "active"]),
+                name="one_open_promotion_per_listing_placement",
+            ),
+        ]
+
+
+def generate_promotion_invoice_number():
+    while True:
+        number = f"ADS-{secrets.token_hex(5).upper()}"
+        if not PromotionInvoice.objects.filter(number=number).exists():
+            return number
+
+
+class PromotionInvoice(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "open", "To'lov kutilmoqda"
+        PAID = "paid", "To'langan"
+        VOID = "void", "Bekor qilingan"
+
+    number = models.CharField("raqami", max_length=32, unique=True, editable=False)
+    promotion = models.OneToOneField(Promotion, on_delete=models.PROTECT, related_name="invoice")
+    amount = models.DecimalField(max_digits=AD_PRICE_DIGITS, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="promotion_invoice_amount_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.number:
+            self.number = generate_promotion_invoice_number()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.number} ({self.amount} {self.currency})"
+
+
+class PromotionPayment(models.Model):
+    """Reklama to'lovi. Faqat qo'shiladi: o'zgartirilmaydi, o'chirilmaydi."""
+
+    MANUAL = "manual"
+
+    class Method(models.TextChoices):
+        BANK_TRANSFER = "bank_transfer", "Bank o'tkazmasi"
+        CARD_TRANSFER = "card_transfer", "Kartaga o'tkazma"
+        CASH = "cash", "Naqd"
+        ONLINE = "online", "Onlayn to'lov xizmati"
+
+    invoice = models.OneToOneField(PromotionInvoice, on_delete=models.PROTECT, related_name="payment")
+    amount = models.DecimalField(max_digits=AD_PRICE_DIGITS, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    method = models.CharField(max_length=20, choices=Method.choices)
+    provider = models.CharField(max_length=30, default=MANUAL)
+    external_id = models.CharField("tranzaksiya raqami", max_length=100)
+    note = models.CharField(max_length=300, blank=True)
+    paid_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "external_id"], name="unique_promotion_payment_per_transaction"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider}:{self.external_id} ({self.amount} {self.currency})"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("To'lov yozuvini o'zgartirib bo'lmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("To'lov yozuvini o'chirib bo'lmaydi.")
     

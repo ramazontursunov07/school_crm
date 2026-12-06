@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–4-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–5-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -104,7 +104,43 @@
 - Audit: `report.created`, `report.resolved`, `listing.blocked`, `listing.unblocked`, `review.moderated`.
 - Testlar: 37 ta yangi (`tests/marketplace/test_moderation.py`).
 
+## 5-qadam: pullik e'lonlar va reklama joylari
+**CRM obunasidan butunlay alohida:** o'z jadvallari (`AdPlacement`, `Promotion`, `PromotionInvoice`,
+`PromotionPayment`), o'z hisob raqamlari (`ADS-...`), o'z webhook manzili va kalitlari. Reklama puli
+`apps.billing` ga yozilmaydi va CRM obunasiga ta'sir qilmaydi (testlar bilan tekshirilgan). Tashkilot
+CRM obunasi tugagan bo'lsa ham reklama buyurtma bera oladi.
+
+- **Reklama joylari** (`AdPlacement`): kod, nom, joylar soni (bir vaqtda nechta e'lon), kunlik narx,
+  eng ko'p kun. Faqat platforma administratori boshqaradi (Django admin). Ommaviy:
+  `GET /api/v1/catalog/placements/` (narx va bo'sh o'rinlar), `GET /api/v1/catalog/placements/<kod>/listings/`
+  (hozir shu joyda ko'rsatilayotgan e'lonlar; `?region=`, `?kind=`).
+- **Buyurtma** (tashkilot, `/organizations/<id>/promotions/`): `POST {listing, placement, days}`,
+  `GET` ro'yxat, `GET <id>/`, `POST <id>/cancel/`. Faqat **nashr etilgan** o'z e'loni; `days` 1..eng ko'p kun.
+  Ruxsat: egasi va direktor buyurtma beradi; administrator va hisobchi ko'radi; o'qituvchiga yopiq.
+  Soatiga 20 ta buyurtma.
+- **Hisob-faktura:** buyurtma bilan birga ochiladi, summa = kunlik narx × kun (nusxa saqlanadi).
+- **Joy band qilish:** to'lov kutilayotganda joy 24 soatga band. Joy qatori qulflanadi, shuning uchun
+  oxirgi o'rin ikki kishiga sotilmaydi (parallel test bilan tekshirilgan). Bitta e'lon bitta joyda bir vaqtda
+  bitta ochiq buyurtmaga ega (bazada ham cheklangan).
+- **To'lov:** tashkilot API'si to'lovni qayd eta olmaydi. Faqat (1) administrator admin panelda qo'lda
+  (`Promotion payments` → qo'shish) yoki (2) imzosi tekshirilgan webhook `POST /api/v1/marketplace/webhooks/<xizmat>/`
+  (HMAC-SHA256, `X-Signature`, 5 daqiqalik oyna; kalitlar `.env` dagi `ADS_WEBHOOK_SECRETS=nom=kalit`).
+  Summa/valyuta mos kelishi shart; takroriy tranzaksiya zararsiz; to'lov yozuvi o'zgarmas.
+  CRM kalitlari (`BILLING_WEBHOOK_SECRETS`) bu manzilda ishlamaydi.
+- **Faollashish:** to'lov kelgach buyurtma `active`, `ends_at = hozir + kun`. Muddat tugashi sanadan
+  hisoblanadi (alohida vazifa shart emas); tugagach joy bo'shaydi va qayta buyurtma berish mumkin.
+- **Katalog:** har e'londa `is_promoted`; `?ordering=promoted` reklama qilinganlarni tepaga chiqaradi.
+  Bloklangan yoki nashrdan olingan e'lon reklama joyida ko'rinmaydi.
+- **Kechikkan to'lov:** band qilish muddati o'tib, joy ham to'lgan bo'lsa, to'lov qayd etiladi, buyurtma
+  `refund_required` holatiga o'tadi (pulni qo'lda qaytarish kerak).
+- Audit: `promotion.created`, `promotion.cancelled`, `promotion.payment_recorded`.
+- Testlar: 29 ta yangi, jami 547 ta, hammasi o'tdi; API sxemasi ogohlantirishsiz.
+
+**Cheklovlar:** onlayn to'lov umumiy shartnoma (Payme/Click rasmiy protokoli emas, 4-bosqich hisobotiga qarang);
+pulni qaytarish va reklama muddati tugash haqida bildirishnoma yo'q (8-bosqich); reklama kelajak sanaga
+rejalashtirilmaydi (to'lovdan boshlanadi); e'lon bloklansa, to'langan reklama muddati o'z-o'zidan qaytarilmaydi.
+
 ## Hali yo'q (keyingi qadamlar)
 - Moderator uchun alohida ro'l va API (hozir faqat admin panel). Shikoyat haqida moderatorga bildirishnoma: 8-bosqich.
-- 5: pullik e'lonlar va reklama joylari. 6: e'lon statistikasi.
+- 6: e'lon statistikasi (ko'rishlar, saqlashlar, arizalar, reklama natijasi).
 - 

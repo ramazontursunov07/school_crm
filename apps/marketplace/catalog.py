@@ -2,7 +2,8 @@
 
 from decimal import Decimal, InvalidOperation
 
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, Exists, OuterRef, Q
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers
 from rest_framework.exceptions import ValidationError
@@ -12,13 +13,22 @@ from rest_framework.views import APIView
 
 from apps.billing.throttles import CatalogThrottle
 
-from .models import Listing, ListingKind, ListingStatus, Region, ReviewStatus
+from .models import (
+    Listing,
+    ListingKind,
+    ListingStatus,
+    Promotion,
+    PromotionStatus,
+    Region,
+    ReviewStatus,
+)
 
 ORDERINGS = {
     "newest": ("-published_at", "-id"),
     "oldest": ("published_at", "id"),
     "price_asc": ("price_from", "id"),
     "price_desc": ("-price_from", "id"),
+    "promoted": ("-is_promoted", "-published_at", "-id"),
 }
 
 
@@ -29,13 +39,14 @@ class PublicListingSerializer(serializers.ModelSerializer):
     region_display = serializers.CharField(source="get_region_display")
     rating_avg = serializers.SerializerMethodField()
     rating_count = serializers.SerializerMethodField()
+    is_promoted = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
         fields = [
             "slug", "kind", "title", "description", "region", "region_display",
             "city", "address", "phone", "price_from", "currency",
-            "organization_name", "published_at", "rating_avg", "rating_count",
+            "organization_name", "published_at", "rating_avg", "rating_count", "is_promoted",
         ]
         read_only_fields = fields
 
@@ -43,6 +54,9 @@ class PublicListingSerializer(serializers.ModelSerializer):
         # `public_queryset()` hisoblab qo'ygan (qo'shimcha so'rov yo'q).
         value = getattr(listing, "rating_avg", None)
         return None if value is None else round(float(value), 1)
+
+    def get_is_promoted(self, listing) -> bool:
+        return bool(getattr(listing, "is_promoted", False))
 
     def get_rating_count(self, listing) -> int:
         return getattr(listing, "rating_count", 0)
@@ -67,6 +81,13 @@ def public_queryset():
         .annotate(
             rating_avg=Avg("reviews__rating", filter=visible),
             rating_count=Count("reviews", filter=visible),
+            is_promoted=Exists(
+                Promotion.objects.filter(
+                    listing=OuterRef("pk"),
+                    status=PromotionStatus.ACTIVE,
+                    ends_at__gt=timezone.now(),
+                )
+            ),
         )
     )
 

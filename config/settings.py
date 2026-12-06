@@ -136,6 +136,8 @@ REST_FRAMEWORK = {
         "report_create": "20/hour",
         "invoice_create": "20/hour",
         "billing_webhook": "120/min",
+        "promotion_create": "20/hour",
+        "ads_webhook": "120/min",
         "admin_login_ip": "10/min",
         "admin_login_user": "20/hour",
     },
@@ -157,6 +159,8 @@ SPECTACULAR_SETTINGS = {
         "ApplicationStatusEnum": "apps.marketplace.models.ApplicationStatus",
         "ReportStatusEnum": "apps.marketplace.models.ReportStatus",
         "ReportReasonEnum": "apps.marketplace.models.ReportReason",
+        "PromotionStatusEnum": "apps.marketplace.models.PromotionStatus",
+        "PromotionInvoiceStatusEnum": "apps.marketplace.models.PromotionInvoice.Status",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"
@@ -250,3 +254,11 @@ BILLING_WEBHOOK_SECRETS = dict(
     if "=" in pair
 )
 BILLING_WEBHOOK_TOLERANCE_SECONDS = 300
+
+# Reklama (pullik e'lon) to'lovlari uchun ALOHIDA kalitlar: CRM obunasi kalitlari bilan
+# aralashmaydi. Format xuddi shunday: "nom=maxfiy_kalit,..." (faqat .env'da).
+ADS_WEBHOOK_SECRETS = dict(
+    pair.split("=", 1)
+    for pair in os.getenv("ADS_WEBHOOK_SECRETS", "").split(",")
+    if "=" in pair
+)
