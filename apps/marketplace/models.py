@@ -35,6 +35,8 @@ class ListingStatus(models.TextChoices):
     DRAFT = "draft", "Qoralama"
     PUBLISHED = "published", "Nashr etilgan"
     ARCHIVED = "archived", "Arxivlangan"
+    # Moderator bloklagan: egasi tahrirlay, nashr qila va arxivlay olmaydi.
+    BLOCKED = "blocked", "Bloklangan"
 
 
 def generate_listing_slug(title):
@@ -67,6 +69,8 @@ class Listing(models.Model):
         max_length=10, choices=ListingStatus.choices, default=ListingStatus.DRAFT
     )
     published_at = models.DateTimeField(null=True, blank=True)
+    # Bloklash sababi: e'lon egasi ko'radi.
+    moderation_note = models.TextField("moderator izohi", blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -212,4 +216,70 @@ class Application(models.Model):
 
     def __str__(self):
         return f"{self.listing_id}: {self.name} ({self.status})"
+
+
+class ReportReason(models.TextChoices):
+    SPAM = "spam", "Spam"
+    FRAUD = "fraud", "Aldov / firibgarlik"
+    WRONG_INFO = "wrong_info", "Noto'g'ri ma'lumot"
+    INAPPROPRIATE = "inappropriate", "Nomaqbul mazmun"
+    OTHER = "other", "Boshqa"
+
+
+class ReportStatus(models.TextChoices):
+    OPEN = "open", "Ko'rib chiqilmoqda"
+    ACTION_TAKEN = "action_taken", "Chora ko'rildi"
+    DISMISSED = "dismissed", "Asossiz deb topildi"
+
+
+class Report(models.Model):
+    """Shikoyat: e'lon yoki sharh haqida. Aynan bittasi ko'rsatiladi.
+    Shikoyatni faqat moderator (admin) ko'rib chiqadi; shikoyatchi shaxsi e'lon egasiga ko'rinmaydi."""
+
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    listing = models.ForeignKey(
+        Listing, null=True, blank=True, on_delete=models.CASCADE, related_name="reports"
+    )
+    review = models.ForeignKey(
+        Review, null=True, blank=True, on_delete=models.CASCADE, related_name="reports"
+    )
+    reason = models.CharField("sabab", max_length=20, choices=ReportReason.choices)
+    details = models.TextField("tafsilot", blank=True, max_length=500)
+    status = models.CharField(
+        max_length=15, choices=ReportStatus.choices, default=ReportStatus.OPEN
+    )
+    resolution_note = models.TextField("moderator izohi", blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "created_at"], name="report_status_created_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(listing__isnull=False, review__isnull=True)
+                | models.Q(listing__isnull=True, review__isnull=False),
+                name="report_exactly_one_target",
+            ),
+            # Bir foydalanuvchi bir e'lon/sharh haqida bir vaqtda bitta ochiq shikoyat yuboradi.
+            models.UniqueConstraint(
+                fields=["reporter", "listing"],
+                condition=models.Q(status="open"),
+                name="one_open_report_per_user_listing",
+            ),
+            models.UniqueConstraint(
+                fields=["reporter", "review"],
+                condition=models.Q(status="open"),
+                name="one_open_report_per_user_review",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.pk}: {self.reason} ({self.status})"
     

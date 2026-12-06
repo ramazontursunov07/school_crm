@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import applications, catalog, reviews, saved, views
+from . import applications, catalog, moderation, reviews, saved, views
 
 urlpatterns = [
     path("catalog/listings/", catalog.CatalogListView.as_view(), name="catalog-list"),
@@ -15,6 +15,9 @@ urlpatterns = [
     path("organizations/<int:org_id>/applications/", applications.OrgApplicationListView.as_view(), name="application-list"),
     path("organizations/<int:org_id>/applications/<int:pk>/", applications.OrgApplicationDetailView.as_view(), name="application-detail"),
     path("organizations/<int:org_id>/applications/<int:pk>/status/", applications.OrgApplicationStatusView.as_view(), name="application-status"),
+    path("catalog/listings/<slug:slug>/report/", moderation.ListingReportView.as_view(), name="report-listing"),
+    path("catalog/listings/<slug:slug>/reviews/<int:review_id>/report/", moderation.ReviewReportView.as_view(), name="report-review"),
+    path("me/reports/", moderation.MyReportListView.as_view(), name="report-mine"),
     path("catalog/options/", catalog.CatalogOptionsView.as_view(), name="catalog-options"),
     path("organizations/<int:org_id>/listings/", views.ListingListCreateView.as_view(), name="listing-list"),
     path("organizations/<int:org_id>/listings/<int:pk>/", views.ListingDetailView.as_view(), name="listing-detail"),

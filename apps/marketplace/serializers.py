@@ -9,10 +9,11 @@ class ListingSerializer(serializers.ModelSerializer):
         fields = [
             "id", "kind", "title", "slug", "description", "region", "city",
             "address", "phone", "price_from", "currency", "status",
-            "published_at", "created_at", "updated_at",
+            "published_at", "moderation_note", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "slug", "status", "published_at", "created_at", "updated_at",
+            "id", "slug", "status", "published_at", "moderation_note",
+            "created_at", "updated_at",
         ]
 
     def validate_price_from(self, value):
@@ -31,4 +32,3 @@ class ListingSerializer(serializers.ModelSerializer):
         if self.instance is not None and "kind" in attrs and attrs["kind"] != self.instance.kind:
             raise serializers.ValidationError({"kind": "Tur o'zgartirilmaydi."})
         return attrs
-    

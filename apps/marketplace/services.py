@@ -1,6 +1,6 @@
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import log_action
 
@@ -13,10 +13,24 @@ REQUIRED_FOR_PUBLISH = {
 }
 
 
+class ListingBlocked(APIException):
+    status_code = 409
+
+    def __init__(self, note=""):
+        message = "E'lon moderator tomonidan bloklangan."
+        if note:
+            message += f" Sabab: {note}"
+        super().__init__(detail=message, code="listing_blocked")
+
+
 def _locked(listing_id, organization):
-    return Listing.objects.select_for_update().get(
+    """E'lonni qulflab oladi. Bloklangan e'lon bilan hech narsa qilib bo'lmaydi."""
+    listing = Listing.objects.select_for_update().get(
         pk=listing_id, organization=organization
     )
+    if listing.status == ListingStatus.BLOCKED:
+        raise ListingBlocked(listing.moderation_note)
+    return listing
 
 
 @transaction.atomic

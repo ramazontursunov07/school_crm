@@ -1,4 +1,4 @@
-# 5-bosqich: Marketplace backend — hisobot (1–3-qadam)
+# 5-bosqich: Marketplace backend — hisobot (1–4-qadam)
 
 ## Bajarilgan: e'lonlar asosi
 - Yangi ilova: `apps/marketplace`. Model `Listing`: tur (markaz, maktab, ustoz, kurs), sarlavha,
@@ -82,7 +82,29 @@
 - Admin: faqat ko'rish.
 - Testlar: 26 ta yangi (`tests/marketplace/test_applications.py`).
 
+## 4-qadam: shikoyatlar va moderatsiya
+- Model `Report`: e'lon **yoki** sharh haqida (aynan bittasi, bazada cheklangan), sabab (`spam`, `fraud`, `wrong_info`,
+  `inappropriate`, `other`), tafsilot (500 belgigacha), holat (`open`, `action_taken`, `dismissed`), moderator izohi.
+- Foydalanuvchi (kirgan bo'lishi shart; soatiga 20 ta):
+  - `POST /api/v1/catalog/listings/<slug>/report/` — e'lon ustidan shikoyat (faqat nashr etilgan e'lon).
+  - `POST /api/v1/catalog/listings/<slug>/reviews/<id>/report/` — sharh ustidan shikoyat (faqat ko'rinadigan sharh).
+  - `GET /api/v1/me/reports/` — o'z shikoyatlarim va ularning holati (moderatorning ichki izohi ko'rinmaydi).
+- Qoidalar: bir foydalanuvchi bir e'lon/sharh haqida bir vaqtda bitta ochiq shikoyat yuboradi (takrori `409 report_exists`,
+  bazada ham cheklangan); o'z tashkiloti e'loni (`own_listing`) va o'z sharhi (`own_review`) ustidan shikoyat yozib bo'lmaydi.
+  E'lon egasi o'z e'loniga yozilgan sharh ustidan shikoyat qila oladi.
+- Moderator (Django admin, faqat `is_staff`): shikoyatda holatni «Chora ko'rildi» yoki «Asossiz» qiladi.
+  - «Chora ko'rildi» (izoh majburiy): e'lon **bloklanadi** (`blocked`) yoki sharh **yashiriladi**; shu e'lon/sharh haqidagi
+    boshqa ochiq shikoyatlar ham yopiladi.
+  - «Asossiz»: faqat shu shikoyat yopiladi, e'longa tegilmaydi. Ko'rib chiqilgan shikoyat qayta o'zgarmaydi.
+  - Bloklangan e'lonlarni «blokdan chiqarish» amali qoralamaga qaytaradi; egasi o'zi qayta nashr qiladi.
+  - E'lon holatini admin to'g'ridan-to'g'ri tahrirlay olmaydi (faqat shikoyat orqali blok / blokdan chiqarish).
+- Bloklangan e'lon katalogdan, saqlanganlardan va qidiruvdan yo'qoladi. Egasi uni ko'radi (`status: blocked` va
+  `moderation_note` sababi bilan), lekin tahrirlay, nashr qila, nashrdan ola va arxivlay olmaydi (`409 listing_blocked`).
+- Shikoyatchi shaxsi va tafsiloti e'lon egasiga hech qachon ko'rinmaydi.
+- Audit: `report.created`, `report.resolved`, `listing.blocked`, `listing.unblocked`, `review.moderated`.
+- Testlar: 37 ta yangi (`tests/marketplace/test_moderation.py`).
+
 ## Hali yo'q (keyingi qadamlar)
-- Arizani tashkilotga xabar (email/SMS/push) qilish 8-bosqichda; arizani CRM mijoziga aylantirish ham o'sha yerda.
-- 4: moderatsiya va shikoyatlar (shundan keyin nashr moderatsiya orqali o'tadi). 5: pullik e'lonlar va reklama joylari. 6: statistika.
+- Moderator uchun alohida ro'l va API (hozir faqat admin panel). Shikoyat haqida moderatorga bildirishnoma: 8-bosqich.
+- 5: pullik e'lonlar va reklama joylari. 6: e'lon statistikasi.
 - 
