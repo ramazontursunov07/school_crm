@@ -410,7 +410,7 @@ def ensure_can_write(organization):
 
 
 def ensure_within_limit(organization, *, kind, current):
-    """`kind`: "branches" | "staff". Yana bittasi qo'shilishidan oldin chaqiriladi,
+    """`kind`: "branches" | "staff" | "students". Yana bittasi qo'shilishidan oldin chaqiriladi,
     tranzaksiya ichida: avval tashkilot qatori qulflanadi (parallel so'rovlar limitni
     chetlab o'tmasligi uchun), keyin sanaladi."""
     Organization.objects.select_for_update().get(pk=organization.pk)
