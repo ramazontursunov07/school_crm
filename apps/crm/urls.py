@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import academic_views as av
 from . import schedule_views as sv
 from . import views as v
 
@@ -34,4 +35,15 @@ urlpatterns = [
     path(O + "lessons/<int:pk>/cancel/", sv.LessonCancelView.as_view(), name="lesson-cancel"),
     path(O + "lessons/<int:pk>/attendance/", sv.LessonAttendanceView.as_view(), name="lesson-attendance"),
     path(O + "applications/<int:pk>/to-lead/", v.ApplicationToLeadView.as_view(), name="application-to-lead"),
+    path(O + "assessments/", av.AssessmentListCreateView.as_view(), name="assessment-list"),
+    path(O + "assessments/<int:pk>/", av.AssessmentDetailView.as_view(), name="assessment-detail"),
+    path(O + "assessments/<int:pk>/grades/", av.AssessmentGradesView.as_view(), name="assessment-grades"),
+    path(O + "groups/<int:pk>/gradebook/", av.GroupGradebookView.as_view(), name="group-gradebook"),
+    path(O + "students/<int:pk>/grades/", av.StudentGradesView.as_view(), name="student-grades"),
+    path(O + "homework/", av.HomeworkListCreateView.as_view(), name="homework-list"),
+    path(O + "homework/<int:pk>/", av.HomeworkDetailView.as_view(), name="homework-detail"),
+    path(O + "homework/<int:pk>/results/", av.HomeworkResultsView.as_view(), name="homework-results"),
+    path(O + "materials/", av.MaterialListCreateView.as_view(), name="material-list"),
+    path(O + "materials/<int:pk>/", av.MaterialDetailView.as_view(), name="material-detail"),
+    path(O + "materials/<int:pk>/download/", av.MaterialDownloadView.as_view(), name="material-download"),
 ]

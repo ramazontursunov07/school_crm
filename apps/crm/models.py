@@ -373,3 +373,121 @@ class Attendance(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["lesson", "student"], name="one_attendance_per_lesson_student"),
         ]
+
+
+# --- Baholar, testlar, uy vazifalari, materiallar (6-bosqich, 4-qadam) ---------
+
+
+class AssessmentKind(models.TextChoices):
+    TEST = "test", "Test"
+    QUIZ = "quiz", "Nazorat ishi"
+    EXAM = "exam", "Imtihon"
+    OTHER = "other", "Boshqa"
+
+
+class Assessment(models.Model):
+    """Guruh uchun o'tkazilgan test/nazorat/imtihon. Baholar (`Grade`) shunga bog'lanadi."""
+
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="assessments")
+    title = models.CharField("nomi", max_length=200)
+    kind = models.CharField(max_length=10, choices=AssessmentKind.choices, default=AssessmentKind.TEST)
+    date = models.DateField("sana")
+    max_score = models.DecimalField("maksimal ball", max_digits=6, decimal_places=2)
+    description = models.TextField(blank=True, max_length=2000)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [models.Index(fields=["group", "date"], name="assessment_group_date_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(max_score__gt=0), name="assessment_max_score_positive"),
+        ]
+
+
+class Grade(models.Model):
+    """O'quvchining bahosi. Qator yo'q — hali baholanmagan."""
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="grades")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="grades")
+    score = models.DecimalField("ball", max_digits=6, decimal_places=2)
+    comment = models.CharField(max_length=300, blank=True)
+    graded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    graded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["student_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["assessment", "student"], name="one_grade_per_assessment_student"),
+            models.CheckConstraint(condition=Q(score__gte=0), name="grade_score_non_negative"),
+        ]
+
+
+class Homework(models.Model):
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="homeworks")
+    lesson = models.ForeignKey(Lesson, null=True, blank=True, on_delete=models.SET_NULL, related_name="homeworks")
+    title = models.CharField("sarlavha", max_length=200)
+    description = models.TextField(blank=True, max_length=4000)
+    assigned_date = models.DateField("berilgan sana")
+    due_date = models.DateField("topshirish muddati")
+    max_score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-due_date", "-id"]
+        verbose_name_plural = "homeworks"
+        indexes = [models.Index(fields=["group", "due_date"], name="homework_group_due_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(due_date__gte=models.F("assigned_date")), name="homework_due_after_assigned"),
+            models.CheckConstraint(condition=Q(max_score__isnull=True) | Q(max_score__gt=0),
+                                   name="homework_max_score_positive"),
+        ]
+
+
+class HomeworkStatus(models.TextChoices):
+    DONE = "done", "Bajargan"
+    PARTIAL = "partial", "Qisman"
+    NOT_DONE = "not_done", "Bajarmagan"
+
+
+class HomeworkResult(models.Model):
+    homework = models.ForeignKey(Homework, on_delete=models.CASCADE, related_name="results")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="homework_results")
+    status = models.CharField(max_length=10, choices=HomeworkStatus.choices)
+    score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    comment = models.CharField(max_length=300, blank=True)
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    checked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["student_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["homework", "student"], name="one_result_per_homework_student"),
+            models.CheckConstraint(condition=Q(score__isnull=True) | Q(score__gte=0),
+                                   name="homework_result_score_non_negative"),
+        ]
+
+
+class Material(models.Model):
+    """Guruh o'quv materiali: fayl yoki havola. Fayl diskda tasodifiy nom bilan saqlanadi."""
+
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="materials")
+    title = models.CharField("sarlavha", max_length=200)
+    description = models.TextField(blank=True, max_length=2000)
+    link = models.URLField(max_length=500, blank=True)
+    file_path = models.CharField(max_length=300, blank=True)
+    file_name = models.CharField(max_length=150, blank=True)
+    file_size = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["group", "created_at"], name="material_group_created_idx")]
+        constraints = [
+            models.CheckConstraint(condition=~Q(link="") | ~Q(file_path=""), name="material_has_link_or_file"),
+        ]
+        

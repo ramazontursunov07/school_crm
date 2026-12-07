@@ -91,6 +91,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Yuklangan fayllar (CRM materiallari). Serverda tashqi hajmga ko'rsating: MEDIA_ROOT=/var/lib/school_crm/media
+MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", str(BASE_DIR / "media")))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -166,6 +168,9 @@ SPECTACULAR_SETTINGS = {
         "EnrollmentStatusEnum": "apps.crm.models.EnrollmentStatus",
         "LessonStatusEnum": "apps.crm.models.LessonStatus",
         "AttendanceStatusEnum": "apps.crm.models.AttendanceStatus",
+        "ListingKindEnum": "apps.marketplace.models.ListingKind",
+        "AssessmentKindEnum": "apps.crm.models.AssessmentKind",
+        "HomeworkStatusEnum": "apps.crm.models.HomeworkStatus",
         "ReportStatusEnum": "apps.marketplace.models.ReportStatus",
         "ReportReasonEnum": "apps.marketplace.models.ReportReason",
         "PromotionStatusEnum": "apps.marketplace.models.PromotionStatus",

@@ -1,6 +1,9 @@
 from django.contrib import admin
 
-from .models import Attendance, Course, Enrollment, Group, Guardian, Lead, Lesson, Room, ScheduleSlot, Student
+from .models import (
+    Assessment, Attendance, Course, Enrollment, Grade, Group, Guardian, Homework, HomeworkResult, Lead,
+    Lesson, Material, Room, ScheduleSlot, Student,
+)
 
 
 @admin.register(Student)
@@ -63,3 +66,33 @@ class LessonAdmin(admin.ModelAdmin):
 class AttendanceAdmin(admin.ModelAdmin):
     list_display = ("lesson", "student", "status", "marked_by", "marked_at")
     list_filter = ("status",)
+
+
+@admin.register(Assessment)
+class AssessmentAdmin(admin.ModelAdmin):
+    list_display = ("title", "group", "kind", "date", "max_score")
+    list_filter = ("kind",)
+    search_fields = ("title", "group__name")
+
+
+@admin.register(Grade)
+class GradeAdmin(admin.ModelAdmin):
+    list_display = ("assessment", "student", "score", "graded_at")
+    search_fields = ("student__first_name", "student__last_name", "assessment__title")
+
+
+@admin.register(Homework)
+class HomeworkAdmin(admin.ModelAdmin):
+    list_display = ("title", "group", "assigned_date", "due_date")
+    search_fields = ("title", "group__name")
+
+
+@admin.register(HomeworkResult)
+class HomeworkResultAdmin(admin.ModelAdmin):
+    list_display = ("homework", "student", "status", "score")
+
+
+@admin.register(Material)
+class MaterialAdmin(admin.ModelAdmin):
+    list_display = ("title", "group", "file_name", "created_at")
+    search_fields = ("title", "group__name")

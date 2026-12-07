@@ -83,3 +83,25 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
 - Audit: `room.*`, `slot.*`, `lesson.*`, `attendance.marked`.
 - Testlar: jami 640 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 
+## 4-qadam: baholar, testlar, uy vazifalari, materiallar
+
+- **Test/nazorat/imtihon** (`assessments/`): guruh, nom, tur (`test/quiz/exam/other`), sana, maksimal ball (> 0).
+  Baho qo'yish: `PUT assessments/<id>/grades/` (`{"records":[{"student","score","comment"}]}`); `score: null` bahoni olib tashlaydi.
+  Ball 0 dan maksimalgacha; baho faqat test sanasida guruhda o'qigan o'quvchiga qo'yiladi. Bitta noto'g'ri qator
+  butun so'rovni rad etadi (qisman yozilmaydi). `GET` — ro'yxat, statistika (o'rtacha, min, max, o'rtacha foiz).
+  Baho qo'yilgan testning maksimal balli baholardan pastga tushirilmaydi (`max_score_below_grades`) va o'chirilmaydi (`has_grades`).
+- **Jurnal:** `groups/<id>/gradebook/` (o'quvchilar bo'yicha o'rtacha foiz, `from/to` bilan), `students/<id>/grades/` (o'quvchining barcha baholari).
+- **Uy vazifalari** (`homework/`): sarlavha, berilgan sana, muddat, ixtiyoriy maksimal ball, ixtiyoriy dars (shu guruhniki bo'lishi shart).
+  Tekshirish: `PUT homework/<id>/results/` — holat `done/partial/not_done`, ixtiyoriy ball (maksimal ball bo'lsa), izoh.
+  Natija belgilangan vazifa o'chirilmaydi (`has_results`).
+- **Materiallar** (`materials/`): fayl (multipart) yoki havola (faqat http/https). Fayl `core/uploads.py` orqali tekshiriladi
+  (kengaytma + signatura, PDF/docx/xlsx/rasm, 5 MB), diskka tasodifiy nom bilan `MEDIA_ROOT/crm/org_<id>/materials/` ga yoziladi.
+  Yuklab olish `materials/<id>/download/` — faqat tizimga kirgan ruxsatli xodimga, `attachment` + `nosniff`. Bir guruhga 200 tagacha material
+  (qulf ostida tekshiriladi). Material o'chirilsa fayl ham o'chadi.
+- **Ruxsatlar:** yangi `academic.view/manage`: egasi, direktor, administrator hammasini; **o'qituvchi faqat o'z guruhlarida** boshqaradi
+  (boshqa guruh — `404`); hisobchiga yopiq. Yozish CRM obunasini talab qiladi, o'qish doim ochiq.
+- Audit: `assessment.*`, `grades.saved`, `homework.*`, `material.*`.
+- **Cheklovlar:** o'quvchi/ota-ona ilovasi orqali ko'rish va topshirish 8-bosqichda; fayllar hozir mahalliy diskda
+  (S3/zaxira va antivirus — 9-bosqich); o'qituvchi uchun baho tahrir muddati (davomatdagi 3 kun kabi) qo'yilmagan.
+- Testlar: jami 724 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+- 
