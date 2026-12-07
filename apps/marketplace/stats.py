@@ -78,6 +78,16 @@ def _period(params):
     return end - timedelta(days=days - 1), end, days
 
 
+def _window(start, end):
+    """[start 00:00, end+1 kun 00:00) oralig'i (mahalliy vaqtda). Yuqori chegara ochiq:
+    oxirgi kunning 23:59:59 dagi yozuvi kiradi, ertangi kun 00:00 kirmaydi. Quyi chegara
+    ham aniq: oldingi kunning oxiri hech qachon hisobga olinmaydi."""
+    tz = timezone.get_current_timezone()
+    since = timezone.make_aware(datetime.combine(start, time.min), tz)
+    until = timezone.make_aware(datetime.combine(end + timedelta(days=1), time.min), tz)
+    return since, until
+
+
 def _daily_counts(queryset, field):
     return {
         row["d"]: row["n"]
@@ -145,10 +155,11 @@ class ListingStatsView(OrganizationScopedMixin, APIView):
         start, end, days = _period(request.query_params)
         stats = {s.date: s for s in ListingDailyStat.objects.filter(
             listing=listing, date__gte=start, date__lte=end)}
+        since, until = _window(start, end)
         saves = _daily_counts(SavedListing.objects.filter(
-            listing=listing, created_at__date__gte=start - timedelta(days=1)), "created_at")
+            listing=listing, created_at__gte=since, created_at__lt=until), "created_at")
         apps_ = _daily_counts(Application.objects.filter(
-            listing=listing, created_at__date__gte=start - timedelta(days=1)), "created_at")
+            listing=listing, created_at__gte=since, created_at__lt=until), "created_at")
         daily = []
         for i in range(days):
             d = start + timedelta(days=i)
@@ -161,10 +172,9 @@ class ListingStatsView(OrganizationScopedMixin, APIView):
                 "applications": apps_.get(d, 0),
             })
         totals = {k: sum(x[k] for x in daily) for k in ("views", "promoted_views", "saves", "applications")}
-        tz = timezone.get_current_timezone()
-        since = timezone.make_aware(datetime.combine(start, time.min), tz)
         totals["reviews"] = Review.objects.filter(
-            listing=listing, status=ReviewStatus.VISIBLE, created_at__gte=since).count()
+            listing=listing, status=ReviewStatus.VISIBLE, created_at__gte=since, created_at__lt=until
+        ).count()
         return Response({"listing": listing.pk, "period": {"start": start, "end": end, "days": days},
                          "totals": totals, "daily": daily})
 
@@ -179,8 +189,7 @@ class OrgStatsView(OrganizationScopedMixin, APIView):
     @extend_schema(operation_id="organization_listing_stats_retrieve", parameters=[_DAYS_PARAM], responses=OrgStatsSerializer)
     def get(self, request, org_id):
         start, end, days = _period(request.query_params)
-        tz = timezone.get_current_timezone()
-        since = timezone.make_aware(datetime.combine(start, time.min), tz)
+        since, until = _window(start, end)
         rows = {}
         for listing in Listing.objects.filter(organization=self.organization):
             rows[listing.pk] = {"listing": listing.pk, "title": listing.title, "status": listing.status,
@@ -196,7 +205,8 @@ class OrgStatsView(OrganizationScopedMixin, APIView):
             (Review, "reviews", {"status": ReviewStatus.VISIBLE}),
         ):
             for r in model.objects.filter(
-                listing__organization=self.organization, created_at__gte=since, **extra
+                listing__organization=self.organization,
+                created_at__gte=since, created_at__lt=until, **extra
             ).values("listing").annotate(n=Count("id")):
                 rows[r["listing"]][key] = r["n"]
         listings = sorted(rows.values(), key=lambda x: (-x["views"], x["listing"]))

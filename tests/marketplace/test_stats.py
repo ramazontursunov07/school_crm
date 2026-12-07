@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.core.cache import cache
@@ -159,3 +159,54 @@ class StatsApiTests(StatsBase):
         Subscription.objects.filter(organization=self.org).delete()
         Listing.objects.filter(pk=self.listing.pk).update(status="archived")
         self.assertEqual(self.stats().status_code, 200)
+
+
+class DateBoundaryTests(StatsBase):
+    """Davr chegaralari: mahalliy vaqt bo'yicha [boshlanish 00:00, oxirgi kun+1 00:00)."""
+
+    def at(self, day, hour, minute, second=0):
+        return timezone.make_aware(datetime.combine(day, time(hour, minute, second)))
+
+    def make_events(self):
+        today = timezone.localdate()
+        start = today - timedelta(days=2)  # days=3
+        moments = {
+            "before": self.at(start - timedelta(days=1), 23, 59, 59),  # davrga kirmaydi
+            "first": self.at(start, 0, 0, 0),  # kiradi
+            "last": self.at(today, 23, 59, 59),  # kiradi
+        }
+        for index, (name, moment) in enumerate(moments.items()):
+            user = self.make_user(f"u{index}")
+            SavedListing.objects.filter(pk=SavedListing.objects.create(user=user, listing=self.listing).pk).update(
+                created_at=moment)
+            application = Application.objects.create(
+                listing=self.listing, organization=self.org, applicant=user, name=name, phone="+998901112233")
+            Application.objects.filter(pk=application.pk).update(created_at=moment)
+            review = Review.objects.create(listing=self.listing, author=user, rating=5)
+            Review.objects.filter(pk=review.pk).update(created_at=moment)
+        return start, today
+
+    def test_listing_stats_include_edges_exclude_outside(self):
+        start, today = self.make_events()
+        data = self.stats(days=3).json()
+        self.assertEqual(data["period"]["start"], start.isoformat())
+        self.assertEqual(data["totals"]["saves"], 2)
+        self.assertEqual(data["totals"]["applications"], 2)
+        self.assertEqual(data["totals"]["reviews"], 2)
+        self.assertEqual(data["daily"][0]["saves"], 1)  # kun boshi 00:00
+        self.assertEqual(data["daily"][-1]["saves"], 1)  # kun oxiri 23:59:59
+
+    def test_org_summary_matches_listing_stats(self):
+        self.make_events()
+        listing_totals = self.stats(days=3).json()["totals"]
+        self.login(self.owner)
+        org = self.client.get(reverse("org-stats", args=[self.org.pk]), {"days": 3}).json()
+        self.assertEqual(org["totals"], listing_totals)
+
+    def test_one_day_period_is_today_only(self):
+        today = timezone.localdate()
+        ListingDailyStat.objects.create(listing=self.listing, date=today - timedelta(days=1), views=5)
+        ListingDailyStat.objects.create(listing=self.listing, date=today, views=2)
+        data = self.stats(days=1).json()
+        self.assertEqual(len(data["daily"]), 1)
+        self.assertEqual(data["totals"]["views"], 2)
