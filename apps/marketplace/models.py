@@ -84,6 +84,23 @@ class Listing(models.Model):
         ordering = ["-created_at", "-id"]
         indexes = [
             models.Index(fields=["status", "region", "kind"]),
+            # Katalog saralashi: faqat nashr etilgan e'lonlar uchun qisman indekslar.
+            models.Index(
+                fields=["-published_at", "-id"],
+                condition=models.Q(status="published"),
+                name="listing_pub_newest_idx",
+            ),
+            models.Index(
+                fields=["price_from", "id"],
+                condition=models.Q(status="published"),
+                name="listing_pub_price_asc_idx",
+            ),
+            models.Index(
+                fields=["-price_from", "id"],
+                condition=models.Q(status="published"),
+                name="listing_pub_price_desc_idx",
+            ),
+            # Trigram (qidiruv) indekslari migratsiyada RunSQL bilan yaratiladi (0007).
         ]
         constraints = [
             models.CheckConstraint(
@@ -348,7 +365,11 @@ class Promotion(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
-        indexes = [models.Index(fields=["placement", "status", "ends_at"])]
+        indexes = [
+            models.Index(fields=["placement", "status", "ends_at"]),
+            # Katalogdagi `is_promoted` (Exists) tekshiruvi uchun.
+            models.Index(fields=["listing", "status", "ends_at"], name="promotion_listing_live_idx"),
+        ]
         constraints = [
             models.CheckConstraint(condition=models.Q(days__gte=1, days__lte=365), name="promotion_days_range"),
             # Bitta e'lon bitta joyda bir vaqtda bitta ochiq (kutilayotgan/faol) buyurtmaga ega.
@@ -455,4 +476,3 @@ class ListingDailyStat(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["listing", "date"], name="one_stat_row_per_listing_day"),
         ]
-        

@@ -2,7 +2,8 @@
 
 from decimal import Decimal, InvalidOperation
 
-from django.db.models import Avg, Count, Exists, OuterRef, Q
+from django.db.models import Avg, Count, Exists, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers
@@ -12,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.billing.throttles import CatalogThrottle
+from apps.organizations.models import Organization
 
 from . import stats
 from .models import (
@@ -21,6 +23,7 @@ from .models import (
     Promotion,
     PromotionStatus,
     Region,
+    Review,
     ReviewStatus,
 )
 
@@ -75,13 +78,24 @@ class CatalogOptionsSerializer(serializers.Serializer):
 
 
 def public_queryset():
-    visible = Q(reviews__status=ReviewStatus.VISIBLE)
+    # Reyting va soni korrelyatsiyalangan qism-so'rov bilan hisoblanadi (JOIN + GROUP BY emas):
+    # sahifalashdagi `count()` bu annotatsiyalarni tashlab yuboradi va Postgres ularni
+    # faqat sahifadagi (20 ta) qatorlar uchun hisoblaydi.
+    visible_reviews = Review.objects.filter(
+        listing=OuterRef("pk"), status=ReviewStatus.VISIBLE
+    ).order_by().values("listing")
     return (
         Listing.objects.filter(status=ListingStatus.PUBLISHED, organization__is_active=True)
         .select_related("organization")
         .annotate(
-            rating_avg=Avg("reviews__rating", filter=visible),
-            rating_count=Count("reviews", filter=visible),
+            rating_avg=Subquery(visible_reviews.annotate(v=Avg("rating")).values("v")),
+            rating_count=Coalesce(
+                Subquery(
+                    visible_reviews.annotate(v=Count("pk")).values("v"),
+                    output_field=IntegerField(),
+                ),
+                Value(0),
+            ),
             is_promoted=Exists(
                 Promotion.objects.filter(
                     listing=OuterRef("pk"),
@@ -91,6 +105,30 @@ def public_queryset():
             ),
         )
     )
+
+
+def _search_filter(queryset, q):
+    """`q` bo'yicha qidiruv.
+
+    Avvalgi `OR` tashkilot jadvalini ham qamrab olgani uchun Postgres indeksdan foydalana
+    olmasdi (butun jadval skanerlanardi). Endi e'lonning o'z maydonlari va tashkilot nomi
+    alohida qidiriladi va `UNION` qilinadi: har bir tarmoq o'z indeksidan (trigram GIN) foydalanadi.
+    """
+    own = (
+        Listing.objects.filter(
+            Q(title__icontains=q) | Q(description__icontains=q) | Q(city__icontains=q)
+        )
+        .order_by()
+        .values("pk")
+    )
+    by_organization = (
+        Listing.objects.filter(
+            organization__in=Organization.objects.filter(name__icontains=q).order_by().values("pk")
+        )
+        .order_by()
+        .values("pk")
+    )
+    return queryset.filter(pk__in=own.union(by_organization))
 
 
 def _decimal(params, name):
@@ -122,13 +160,7 @@ def apply_filters(queryset, params):
         queryset = queryset.filter(city__icontains=city[:100])
     q = params.get("q", "").strip()
     if q:
-        q = q[:100]
-        queryset = queryset.filter(
-            Q(title__icontains=q)
-            | Q(description__icontains=q)
-            | Q(city__icontains=q)
-            | Q(organization__name__icontains=q)
-        )
+        queryset = _search_filter(queryset, q[:100])
     price_min = _decimal(params, "price_min")
     price_max = _decimal(params, "price_max")
     if price_min is not None:
