@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "apps.family",
     "apps.billing",
     "apps.marketplace",
+    "apps.crm",
 ]
 
 MIDDLEWARE = [
@@ -157,6 +158,10 @@ SPECTACULAR_SETTINGS = {
         "ListingStatusEnum": "apps.marketplace.models.ListingStatus",
         "ReviewStatusEnum": "apps.marketplace.models.ReviewStatus",
         "ApplicationStatusEnum": "apps.marketplace.models.ApplicationStatus",
+        "GuardianRelationEnum": "apps.crm.models.Relation",
+        "StudentStatusEnum": "apps.crm.models.StudentStatus",
+        "LeadStatusEnum": "apps.crm.models.LeadStatus",
+        "LeadSourceEnum": "apps.crm.models.LeadSource",
         "ReportStatusEnum": "apps.marketplace.models.ReportStatus",
         "ReportReasonEnum": "apps.marketplace.models.ReportReason",
         "PromotionStatusEnum": "apps.marketplace.models.PromotionStatus",

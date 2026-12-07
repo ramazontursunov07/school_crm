@@ -1,0 +1,43 @@
+# 6-bosqich: O'quv markazi CRM — hisobot (1-qadam)
+
+Qadamlar: **1** mijozlar, o'quvchilar, ota-onalar (shu hisobot) · 2 kurslar, guruhlar, qabul · 3 dars jadvali,
+xonalar, davomat · 4 baholar, testlar, vazifalar, materiallar · 5 to'lovlar va qarzdorlik, daromad/xarajat ·
+6 o'qituvchi ish haqi · 7 hisobotlar va bildirishnomalar.
+
+## 1-qadam: mijozlar, o'quvchilar, ota-onalar
+Yangi ilova `apps/crm`. Faqat **o'quv markazi** tashkilotlari uchun (xususiy maktab — `403 not_learning_center`,
+uning CRM'i 7-bosqichda). Yozish uchun faol obuna/sinov kerak (CRM obunasi), ko'rish har doim ochiq.
+
+- **O'quvchilar** (`/organizations/<id>/students/`): yaratish, ro'yxat (`?status=`, `?branch=`, `?q=`), `GET/PATCH <id>/`.
+  O'chirilmaydi: holat `active` / `paused` / `archived` (to'lov va davomat tarixi uchun). Standart ro'yxatda arxiv
+  ko'rinmaydi. Telefon `+998...` ko'rinishiga keltiriladi; filial shu tashkilotniki va faol bo'lishi shart.
+- **Tarif limiti (o'quvchilar soni):** `max_students` endi majburlanadi. Arxivdagilar sanalmaydi, arxivdan qaytarish
+  ham limitga kiradi. Parallel so'rovlar limitni oshira olmaydi (testlangan).
+- **Ota-onalar** (`/guardians/`): F.I.O. va telefon (bir tashkilotda bir telefon — bitta ota-ona). Bir ota-ona bir
+  nechta o'quvchiga bog'lanadi (`POST students/<id>/guardians/`, `DELETE students/<id>/guardians/<guardian_id>/`),
+  munosabat (ota, ona, vasiy, boshqa) va bitta «asosiy» aloqa shaxsi.
+- **Mijozlar (lid)** (`/leads/`): ism, telefon, manba, qiziqish, izoh, mas'ul xodim (tashkilot xodimi bo'lishi shart).
+  Holatlar: `new → contacted → trial`, `lost` (sabab majburiy; qayta ochish mumkin), `converted` faqat `convert` orqali.
+  Bir telefon bilan bir vaqtda bitta ochiq mijoz (bazada ham cheklangan, `409 duplicate_lead`).
+- **Mijozni o'quvchiga aylantirish:** `POST leads/<id>/convert/`: o'quvchi yaratiladi (limit tekshiriladi), mijoz
+  `converted` bo'ladi; xato bo'lsa hech narsa o'zgarmaydi. Takroriy aylantirish `409`.
+- **Marketplace arizasini CRMga o'tkazish:** `POST applications/<id>/to-lead/`: ariza mijozga aylanadi (manba
+  `marketplace`, qiziqish — e'lon sarlavhasi, izoh — arizachi xabari). Bitta ariza bitta mijoz bo'ladi (takror — `200`).
+- **Ruxsatlar:** egasi, direktor, administrator hammasini boshqaradi; hisobchi o'quvchilarni faqat ko'radi;
+  o'qituvchiga hozircha yopiq (guruhlar paydo bo'lgach faqat o'z guruhini ko'radi — 2-qadam).
+- Audit: `student.*`, `guardian.*`, `lead.*`.
+
+### Tuzatilgan xato (limit poygasi)
+`ensure_within_limit` ga son tayyor holda berilganda u qulfdan **oldin** hisoblanardi: parallel so'rovlar bir xil
+eski sonni ko'rib, limitdan oshib ketishi mumkin edi. Endi `current` funksiya bo'lishi mumkin va qulfdan keyin
+hisoblanadi. Filial qo'shish, xodim taklif qilish va taklifni qabul qilish shunga o'tkazildi.
+Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::ConcurrencyTests`.
+
+### Ma'lum cheklovlar
+- Filial bo'yicha ruxsat cheklovi (administrator faqat o'z filialini ko'rishi) hali yo'q: hamma filial ko'rinadi.
+- O'quvchi akkaunti va ota-onaning ilovaga kirishi (mavjud `family` bilan bog'lash) 8-bosqichda.
+- Taklifni qabul qilish va a'zolikni o'zgartirish qulf tartibi bir-biriga teskari (taklif → tashkilot / tashkilot →
+  a'zolik); juda kam hollarda PostgreSQL bir so'rovni «deadlock» deb to'xtatishi mumkin (ma'lumot buzilmaydi).
+  Alohida tuzatish sifatida rejalashtirilgan.
+- Testlar: 586 ta, hammasi o'tdi.
+- 

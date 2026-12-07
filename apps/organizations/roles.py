@@ -40,6 +40,10 @@ APPLICATION_VIEW = "application.view"
 APPLICATION_MANAGE = "application.manage"
 PROMOTION_VIEW = "promotion.view"
 PROMOTION_MANAGE = "promotion.manage"
+STUDENT_VIEW = "student.view"
+STUDENT_MANAGE = "student.manage"
+LEAD_VIEW = "lead.view"
+LEAD_MANAGE = "lead.manage"
 
 _ALL = frozenset(
     {
@@ -59,6 +63,10 @@ _ALL = frozenset(
         APPLICATION_MANAGE,
         PROMOTION_VIEW,
         PROMOTION_MANAGE,
+        STUDENT_VIEW,
+        STUDENT_MANAGE,
+        LEAD_VIEW,
+        LEAD_MANAGE,
     }
 )
 _READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW, LISTING_VIEW})
@@ -76,8 +84,12 @@ ROLE_PERMISSIONS = {
         APPLICATION_VIEW,
         APPLICATION_MANAGE,
         PROMOTION_VIEW,
+        STUDENT_VIEW,
+        STUDENT_MANAGE,
+        LEAD_VIEW,
+        LEAD_MANAGE,
     },
-    Role.ACCOUNTANT: _READ_ONLY | {BILLING_VIEW, PROMOTION_VIEW},
+    Role.ACCOUNTANT: _READ_ONLY | {BILLING_VIEW, PROMOTION_VIEW, STUDENT_VIEW},
     Role.TEACHER: _READ_ONLY,
 }
 

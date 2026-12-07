@@ -414,12 +414,16 @@ def ensure_within_limit(organization, *, kind, current):
     tranzaksiya ichida: avval tashkilot qatori qulflanadi (parallel so'rovlar limitni
     chetlab o'tmasligi uchun), keyin sanaladi."""
     Organization.objects.select_for_update().get(pk=organization.pk)
+    if callable(current):
+        # Qulfdan KEYIN hisoblanadi: tayyor son berilsa, uni qulfdan oldin hisoblagan
+        # parallel so'rovlar bir xil eski sonni ko'rib, limitni oshirib yuborishi mumkin.
+        current = current()
     subscription = entitlement(organization)
     if subscription is None:
         raise SubscriptionInactive()
     limit = subscription.plan.limits[kind]
     if limit is not None and current >= limit:
-        label = "filial" if kind == "branches" else "xodim"
+        label = {"branches": "filial", "staff": "xodim", "students": "o'quvchi"}[kind]
         raise PlanLimitReached(
             f"Tarif limiti tugagan: eng ko'pi {limit} ta {label}. Yuqoriroq tarifga o'ting."
         )

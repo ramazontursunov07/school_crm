@@ -113,7 +113,9 @@ class BranchViewSet(
         billing.ensure_within_limit(
             self.organization,
             kind="branches",
-            current=Branch.objects.filter(organization=self.organization, is_active=True).count(),
+            current=lambda: Branch.objects.filter(
+                organization=self.organization, is_active=True
+            ).count(),
         )
 
     def perform_create(self, serializer):

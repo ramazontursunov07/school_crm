@@ -85,7 +85,7 @@ def create_invitation(
     billing.ensure_within_limit(
         organization,
         kind="staff",
-        current=Membership.objects.filter(organization=organization, is_active=True).count()
+        current=lambda: Membership.objects.filter(organization=organization, is_active=True).count()
         + Invitation.objects.filter(
             organization=organization,
             status=Invitation.Status.PENDING,
@@ -226,7 +226,7 @@ def accept_invitation(*, user, raw_token, request=None):
     billing.ensure_within_limit(
         invitation.organization,
         kind="staff",
-        current=Membership.objects.filter(
+        current=lambda: Membership.objects.filter(
             organization=invitation.organization, is_active=True
         ).count(),
     )
