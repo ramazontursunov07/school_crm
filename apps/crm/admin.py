@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Course, Enrollment, Group, Guardian, Lead, Student
+from .models import Attendance, Course, Enrollment, Group, Guardian, Lead, Lesson, Room, ScheduleSlot, Student
 
 
 @admin.register(Student)
@@ -41,4 +41,25 @@ class GroupAdmin(admin.ModelAdmin):
 class EnrollmentAdmin(admin.ModelAdmin):
     list_display = ("student", "group", "status", "joined_at", "left_at")
     list_filter = ("status",)
-    
+
+
+@admin.register(Room)
+class RoomAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "capacity", "is_active")
+
+
+@admin.register(ScheduleSlot)
+class ScheduleSlotAdmin(admin.ModelAdmin):
+    list_display = ("group", "weekday", "start_time", "end_time", "room", "is_active")
+
+
+@admin.register(Lesson)
+class LessonAdmin(admin.ModelAdmin):
+    list_display = ("group", "date", "start_time", "end_time", "room", "status")
+    list_filter = ("status",)
+
+
+@admin.register(Attendance)
+class AttendanceAdmin(admin.ModelAdmin):
+    list_display = ("lesson", "student", "status", "marked_by", "marked_at")
+    list_filter = ("status",)

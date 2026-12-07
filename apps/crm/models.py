@@ -262,3 +262,114 @@ class Enrollment(models.Model):
     @property
     def effective_price(self):
         return self.price_monthly if self.price_monthly is not None else self.group.effective_price
+
+
+# --- Xonalar, dars jadvali, davomat (6-bosqich, 3-qadam) -----------------------
+
+
+class Room(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="rooms")
+    branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField("nomi", max_length=100)
+    capacity = models.PositiveSmallIntegerField("sig'im", null=True, blank=True)
+    is_active = models.BooleanField("faol", default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(_f.Lower("name"), "organization", name="unique_room_name_per_org"),
+            models.CheckConstraint(condition=Q(capacity__isnull=True) | Q(capacity__gte=1),
+                                   name="room_capacity_positive"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Weekday(models.IntegerChoices):
+    MONDAY = 0, "Dushanba"
+    TUESDAY = 1, "Seshanba"
+    WEDNESDAY = 2, "Chorshanba"
+    THURSDAY = 3, "Payshanba"
+    FRIDAY = 4, "Juma"
+    SATURDAY = 5, "Shanba"
+    SUNDAY = 6, "Yakshanba"
+
+
+class ScheduleSlot(models.Model):
+    """Guruhning haftalik takrorlanuvchi dars vaqti. Konkret darslar (`Lesson`) shundan yaratiladi."""
+
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="slots")
+    weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    room = models.ForeignKey(Room, null=True, blank=True, on_delete=models.PROTECT, related_name="slots")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["weekday", "start_time", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_time__gt=models.F("start_time")), name="slot_time_ordered"),
+            models.CheckConstraint(condition=Q(weekday__gte=0, weekday__lte=6), name="slot_weekday_range"),
+        ]
+
+
+class LessonStatus(models.TextChoices):
+    SCHEDULED = "scheduled", "Rejalashtirilgan"
+    HELD = "held", "O'tkazilgan"
+    CANCELLED = "cancelled", "Bekor qilingan"
+
+
+class Lesson(models.Model):
+    """Konkret dars (sana + vaqt). Davomat shu darsga yoziladi."""
+
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="lessons")
+    slot = models.ForeignKey(ScheduleSlot, null=True, blank=True, on_delete=models.SET_NULL, related_name="lessons")
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    room = models.ForeignKey(Room, null=True, blank=True, on_delete=models.PROTECT, related_name="lessons")
+    status = models.CharField(max_length=10, choices=LessonStatus.choices, default=LessonStatus.SCHEDULED)
+    topic = models.CharField("mavzu", max_length=300, blank=True)
+    cancel_reason = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "start_time", "id"]
+        indexes = [models.Index(fields=["group", "date"], name="lesson_group_date_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_time__gt=models.F("start_time")), name="lesson_time_ordered"),
+            # Bir haftalik vaqtdan bir sanaga bitta dars (generatsiya takrorlanmaydi).
+            models.UniqueConstraint(fields=["slot", "date"], condition=Q(slot__isnull=False),
+                                    name="one_lesson_per_slot_date"),
+        ]
+
+
+class AttendanceStatus(models.TextChoices):
+    PRESENT = "present", "Keldi"
+    ABSENT = "absent", "Kelmadi"
+    LATE = "late", "Kechikdi"
+    EXCUSED = "excused", "Sababli"
+
+
+class Attendance(models.Model):
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="attendance")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="attendance")
+    status = models.CharField(max_length=10, choices=AttendanceStatus.choices)
+    note = models.CharField(max_length=300, blank=True)
+    marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    marked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["student_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["lesson", "student"], name="one_attendance_per_lesson_student"),
+        ]

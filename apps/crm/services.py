@@ -384,6 +384,12 @@ def update_group(*, group, user, data, request=None):
         _check_branch(organization, data["branch"])
     if "teacher" in data:
         _check_teacher(organization, data["teacher"])
+        if data["teacher"] is not None and data["teacher"].pk != group.teacher_id:
+            # Yangi o'qituvchining boshqa guruhdagi darslari bilan to'qnashmasligi kerak.
+            from . import schedule
+
+            Organization.objects.select_for_update().get(pk=organization.pk)
+            schedule.check_group_teacher_free(group, data["teacher"].pk)
     if group.status in (GroupStatus.FINISHED, GroupStatus.ARCHIVED) and data.get(
         "status", group.status
     ) in (GroupStatus.PLANNED, GroupStatus.ACTIVE):

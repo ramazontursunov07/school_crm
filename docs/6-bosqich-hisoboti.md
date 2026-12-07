@@ -1,4 +1,4 @@
-# 6-bosqich: O'quv markazi CRM — hisobot (1–2-qadam)
+# 6-bosqich: O'quv markazi CRM — hisobot (1–3-qadam)
 
 Qadamlar: 1 mijozlar, o'quvchilar, ota-onalar · **2** kurslar, guruhlar, qabul · 3 dars jadvali,
 xonalar, davomat · 4 baholar, testlar, vazifalar, materiallar · 5 to'lovlar va qarzdorlik, daromad/xarajat ·
@@ -59,5 +59,27 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
   guruhlarini va ularning o'quvchilarini ko'radi** (boshqa guruh — `404`), boshqarolmaydi va umumiy o'quvchilar
   ro'yxatiga kira olmaydi.
 - Audit: `course.*`, `group.*`, `enrollment.created`, `enrollment.left`.
-- Testlar: jami 609 ta, hammasi o'tdi.
+- Testlar: 609 ta (2-qadam oxirida).
+
+## 3-qadam: xonalar, dars jadvali, darslar, davomat
+
+- **Xonalar** (`rooms/`): nom (tashkilot ichida katta-kichik harfsiz noyob), sig'im ≥ 1, faol/nofaol.
+- **Haftalik jadval** (`groups/<id>/slots/`): hafta kuni (0=Dushanba), boshlanish/tugash vaqti (tugash > boshlanish), xona.
+  Xona, o'qituvchi va guruhning o'z vaqti bo'yicha **to'qnashuv** tekshiriladi (`409 schedule_conflict`, xabarda sabab).
+  Tekshiruv tashkilot qatori qulfi ostida — parallel so'rovlar bitta xonani ikki guruhga bera olmaydi (parallel test bor).
+  Chegara (11:30 da tugab 11:30 da boshlanish) to'qnashuv emas. Tugagan/arxiv guruh jadvali xonani band qilmaydi.
+  Guruh o'qituvchisini almashtirishda ham yangi o'qituvchi jadvali tekshiriladi.
+- **Darslarni yaratish** (`POST groups/<id>/lessons/generate/`, `{"date_from","date_to"}`): jadvaldan darslar,
+  maks. 92 kun, guruh sanalari bilan kesiladi. Qayta chaqirish xavfsiz (`existing`), to'qnashgan kunlar
+  `conflicts` ro'yxatida qaytadi (qolganlari yaratiladi). Jadval yo'q bo'lsa `409 no_slots`.
+- **Darslar** (`lessons/`): bir martalik dars qo'shish, ko'chirish, mavzu, bekor qilish (sabab bilan; o'tgan dars bekor
+  bo'lmaydi). Ro'yxat: `from`/`to` (standart — bugundan 14 kun oldinga, maks. 62 kun), filtrlar group/room/teacher/status.
+- **Davomat** (`lessons/<id>/attendance/`): GET — ro'yxat (dars kuni guruhda bo'lgan o'quvchilar), PUT — belgilash/yangilash
+  (`present/absent/late/excused`). Kelajak darsga belgilab bo'lmaydi, bekor qilingan darsga ham; belgilangach dars `held`.
+  **O'qituvchi** faqat o'z guruhi darsiga va faqat oxirgi 3 kun ichida belgilaydi; boshqaruvchilar cheklovsiz.
+- **Hisobotlar:** `groups/<id>/attendance-summary/`, `students/<id>/attendance-summary/` (standart — oxirgi 30 kun).
+  Davomat foizi = (kelgan + kechikkan) / (kelgan + kechikkan + kelmagan); sababli kelmaganlar hisobga olinmaydi.
+- **Ruxsatlar:** boshqaruv — egasi/direktor/administrator; hisobchi ko'radi; o'qituvchi o'z guruhlarini ko'radi va davomat qiladi.
+- Audit: `room.*`, `slot.*`, `lesson.*`, `attendance.marked`.
+- Testlar: jami 640 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 
