@@ -164,3 +164,11 @@ rejalashtirilmaydi (to'lovdan boshlanadi); e'lon bloklansa, to'langan reklama mu
 - Moderator uchun alohida ro'l va API (hozir faqat admin panel). Shikoyat haqida moderatorga bildirishnoma: 8-bosqich.
 - Platforma administratori uchun umumiy statistika paneli.
 - 
+
+## Qo'shimcha tuzatishlar (kamchiliklar)
+
+1. **Statistika sana chegaralari:** barcha hisoblar mahalliy vaqtda `[boshlanish 00:00, oxirgi kun+1 00:00)` oralig'ida; e'lon statistikasi va tashkilot yig'masi mos keladi.
+2. **Ko'rishlarni takroriy hisoblash:** botlar va HEAD sanalmaydi; bir mehmon soatiga bir marta; bitta IP soatiga 60 tagacha; yozuv saqlanmasa mehmon "ko'rgan" bo'lib qolmaydi.
+3. **Saqlanganlar limiti:** `save_listing()` foydalanuvchi qatorini qulflab, keyin sanaydi (parallel so'rovlar limitdan oshira olmaydi).
+4. **Moderator:** platforma moderatori (tashkilotga bog'liq emas). Huquq: `marketplace.change_report` (admin paneldagi bilan bir xil). `python manage.py setup_moderators` "Moderator" guruhini yaratadi; foydalanuvchini admin paneldan shu guruhga qo'shing. API (`/api/v1/moderation/`): `reports/` (ro'yxat, `?status=open|action_taken|dismissed|all`, `?target=listing|review`), `reports/<id>/`, `reports/<id>/resolve/`, `listings/<id>/block/`, `listings/<id>/unblock/`, `reviews/<id>/hide/`. Hamma amal tarixga yoziladi.
+5. 

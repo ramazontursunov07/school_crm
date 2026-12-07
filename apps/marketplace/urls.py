@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import ads, applications, catalog, moderation, reviews, saved, stats, views
+from . import ads, applications, catalog, moderation, moderator_api, reviews, saved, stats, views
 
 urlpatterns = [
     path("organizations/<int:org_id>/listings/stats/", stats.OrgStatsView.as_view(), name="org-stats"),
@@ -26,6 +26,12 @@ urlpatterns = [
     path("catalog/listings/<slug:slug>/report/", moderation.ListingReportView.as_view(), name="report-listing"),
     path("catalog/listings/<slug:slug>/reviews/<int:review_id>/report/", moderation.ReviewReportView.as_view(), name="report-review"),
     path("me/reports/", moderation.MyReportListView.as_view(), name="report-mine"),
+    path("moderation/reports/", moderator_api.ReportListView.as_view(), name="mod-report-list"),
+    path("moderation/reports/<int:pk>/", moderator_api.ReportDetailView.as_view(), name="mod-report-detail"),
+    path("moderation/reports/<int:pk>/resolve/", moderator_api.ReportResolveView.as_view(), name="mod-report-resolve"),
+    path("moderation/listings/<int:pk>/block/", moderator_api.ListingBlockView.as_view(), name="mod-listing-block"),
+    path("moderation/listings/<int:pk>/unblock/", moderator_api.ListingUnblockView.as_view(), name="mod-listing-unblock"),
+    path("moderation/reviews/<int:pk>/hide/", moderator_api.ReviewHideView.as_view(), name="mod-review-hide"),
     path("catalog/options/", catalog.CatalogOptionsView.as_view(), name="catalog-options"),
     path("organizations/<int:org_id>/listings/", views.ListingListCreateView.as_view(), name="listing-list"),
     path("organizations/<int:org_id>/listings/<int:pk>/", views.ListingDetailView.as_view(), name="listing-detail"),
