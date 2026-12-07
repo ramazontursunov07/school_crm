@@ -234,4 +234,170 @@ class ApplicationToLeadView(CrmMixin, APIView):
             application=application, user=request.user, request=request)
         return Response(LeadSerializer(lead).data,
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
-    
+
+
+# --- Kurslar, guruhlar, qabul ----------------------------------------------------
+
+from django.db.models import Count  # noqa: E402
+
+from .models import Course, Enrollment, EnrollmentStatus, Group, GroupStatus  # noqa: E402
+from .serializers import (  # noqa: E402
+    CourseSerializer,
+    EnrollInputSerializer,
+    EnrollmentSerializer,
+    GroupSerializer,
+    LeaveInputSerializer,
+)
+
+
+class CourseListCreateView(CrmMixin, generics.ListCreateAPIView):
+    serializer_class = CourseSerializer
+    permission_map = {"GET": roles.COURSE_VIEW, "POST": roles.COURSE_MANAGE}
+
+    @extend_schema(parameters=[OpenApiParameter("active", bool), OpenApiParameter("q", str)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        qs = Course.objects.filter(organization=self.organization)
+        p = self.request.query_params
+        if p.get("active") in ("1", "true"):
+            qs = qs.filter(is_active=True)
+        if _q(p):
+            qs = qs.filter(name__icontains=_q(p))
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.instance = services.create_course(
+            organization=self.organization, user=self.request.user,
+            data=serializer.validated_data, request=self.request)
+
+
+class CourseDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
+    serializer_class = CourseSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+    permission_map = {"GET": roles.COURSE_VIEW, "PATCH": roles.COURSE_MANAGE}
+
+    def get_queryset(self):
+        return Course.objects.filter(organization=self.organization)
+
+    def perform_update(self, serializer):
+        serializer.instance = services.update_course(
+            course=serializer.instance, user=self.request.user,
+            data=serializer.validated_data, request=self.request)
+
+
+class _GroupScopeMixin(CrmMixin):
+    """O'qituvchi faqat o'z guruhlarini ko'radi; boshqalar tashkilotning hammasini."""
+
+    def groups(self):
+        qs = Group.objects.filter(organization=self.organization).select_related("course", "teacher")
+        if self.membership.role == roles.Role.TEACHER:
+            qs = qs.filter(teacher=self.request.user)
+        return qs.annotate(
+            students_count=Count("enrollments", filter=Q(enrollments__status=EnrollmentStatus.ACTIVE))
+        ).order_by("name", "id")
+
+
+class GroupListCreateView(_GroupScopeMixin, generics.ListCreateAPIView):
+    serializer_class = GroupSerializer
+    permission_map = {"GET": roles.GROUP_VIEW, "POST": roles.GROUP_MANAGE}
+
+    @extend_schema(parameters=[
+        OpenApiParameter("status", str, enum=GroupStatus.values), OpenApiParameter("course", int),
+        OpenApiParameter("teacher", int), OpenApiParameter("branch", int), OpenApiParameter("q", str)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        qs = self.groups()
+        p = self.request.query_params
+        if p.get("status"):
+            qs = qs.filter(status=p["status"])
+        else:
+            qs = qs.exclude(status=GroupStatus.ARCHIVED)
+        for key in ("course", "teacher", "branch"):
+            if p.get(key, "").isdigit():
+                qs = qs.filter(**{f"{key}_id": int(p[key])})
+        if _q(p):
+            qs = qs.filter(name__icontains=_q(p))
+        return qs
+
+    def perform_create(self, serializer):
+        group = services.create_group(
+            organization=self.organization, user=self.request.user,
+            data=dict(serializer.validated_data, status=GroupStatus.PLANNED), request=self.request)
+        serializer.instance = self.groups().get(pk=group.pk)
+
+
+class GroupDetailView(_GroupScopeMixin, generics.RetrieveUpdateAPIView):
+    serializer_class = GroupSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+    permission_map = {"GET": roles.GROUP_VIEW, "PATCH": roles.GROUP_MANAGE}
+
+    def get_queryset(self):
+        return self.groups()
+
+    def perform_update(self, serializer):
+        services.update_group(group=serializer.instance, user=self.request.user,
+                              data=serializer.validated_data, request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(GroupSerializer(self.groups().get(pk=kwargs["pk"])).data)
+
+
+class GroupEnrollmentListView(_GroupScopeMixin, APIView):
+    permission_map = {"GET": roles.GROUP_VIEW, "POST": roles.GROUP_MANAGE}
+    http_method_names = ["get", "post", "head", "options"]
+
+    @extend_schema(parameters=[OpenApiParameter("status", str, enum=EnrollmentStatus.values)],
+                   responses=EnrollmentSerializer(many=True))
+    def get(self, request, org_id, pk):
+        group = get_object_or_404(self.groups(), pk=pk)
+        qs = Enrollment.objects.filter(group=group).select_related("student", "group__course")
+        qs = qs.filter(status=request.query_params.get("status") or EnrollmentStatus.ACTIVE)
+        return Response(EnrollmentSerializer(qs, many=True).data)
+
+    @extend_schema(request=EnrollInputSerializer, responses={201: EnrollmentSerializer})
+    def post(self, request, org_id, pk):
+        group = get_object_or_404(self.groups(), pk=pk)
+        data = EnrollInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        student = get_object_or_404(Student, pk=data.validated_data["student"],
+                                    organization=self.organization)
+        enrollment = services.enroll_student(
+            group=group, student=student, user=request.user, request=request,
+            joined_at=data.validated_data.get("joined_at"),
+            price_monthly=data.validated_data.get("price_monthly"))
+        enrollment = Enrollment.objects.select_related("student", "group__course").get(pk=enrollment.pk)
+        return Response(EnrollmentSerializer(enrollment).data, status=status.HTTP_201_CREATED)
+
+
+class EnrollmentLeaveView(_GroupScopeMixin, APIView):
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.GROUP_MANAGE}
+
+    @extend_schema(request=LeaveInputSerializer, responses=EnrollmentSerializer)
+    def post(self, request, org_id, pk, enrollment_id):
+        group = get_object_or_404(self.groups(), pk=pk)
+        enrollment = get_object_or_404(Enrollment, pk=enrollment_id, group=group)
+        data = LeaveInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        enrollment = services.leave_group(enrollment=enrollment, user=request.user,
+                                          reason=data.validated_data["reason"], request=request)
+        enrollment = Enrollment.objects.select_related("student", "group__course").get(pk=enrollment.pk)
+        return Response(EnrollmentSerializer(enrollment).data)
+
+
+class StudentEnrollmentListView(CrmMixin, APIView):
+    """O'quvchining guruhlari (hozirgi va tarixi)."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.STUDENT_VIEW}
+
+    @extend_schema(responses=EnrollmentSerializer(many=True))
+    def get(self, request, org_id, pk):
+        student = get_object_or_404(Student, pk=pk, organization=self.organization)
+        qs = Enrollment.objects.filter(student=student).select_related("student", "group__course")
+        return Response(EnrollmentSerializer(qs, many=True).data)

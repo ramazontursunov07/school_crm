@@ -1,6 +1,7 @@
 import re
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import log_action
@@ -89,6 +90,11 @@ def update_student(*, student, user, data, request=None):
     for key, value in data.items():
         setattr(student, key, value)
     student.save()
+    if new_status == StudentStatus.ARCHIVED:
+        # Arxivdagi o'quvchi guruhlarda qolmaydi (tarix saqlanadi).
+        from .models import Enrollment, EnrollmentStatus
+        Enrollment.objects.filter(student=student, status=EnrollmentStatus.ACTIVE).update(
+            status=EnrollmentStatus.LEFT, left_at=timezone.localdate(), left_reason="O'quvchi arxivlandi")
     if changes:
         log_action(action="student.updated", organization=organization, actor=user,
                    target=student, metadata={"changes": changes}, request=request)
@@ -278,3 +284,172 @@ def lead_from_application(*, application, user, request=None):
     log_action(action="lead.created_from_application", organization=lead.organization,
                actor=user, target=lead, metadata={"application": application.pk}, request=request)
     return lead, True
+
+
+# --- Kurslar, guruhlar, qabul ----------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from django.utils import timezone  # noqa: E402
+
+from .models import (  # noqa: E402
+    Course,
+    Enrollment,
+    EnrollmentStatus,
+    Group,
+    GroupStatus,
+)
+
+
+def _unique_name_error(field, message):
+    return CrmConflict(f"{field}_exists", message)
+
+
+@transaction.atomic
+def create_course(*, organization, user, data, request=None):
+    try:
+        with transaction.atomic():
+            course = Course.objects.create(organization=organization, **data)
+    except IntegrityError:
+        raise _unique_name_error("course", "Bu nomli kurs allaqachon bor.")
+    log_action(action="course.created", organization=organization, actor=user,
+               target=course, request=request)
+    return course
+
+
+@transaction.atomic
+def update_course(*, course, user, data, request=None):
+    changes = {k: {"old": str(getattr(course, k)), "new": str(v)}
+               for k, v in data.items() if getattr(course, k) != v}
+    for key, value in data.items():
+        setattr(course, key, value)
+    try:
+        with transaction.atomic():
+            course.save()
+    except IntegrityError:
+        raise _unique_name_error("course", "Bu nomli kurs allaqachon bor.")
+    if changes:
+        log_action(action="course.updated", organization=course.organization, actor=user,
+                   target=course, metadata={"changes": changes}, request=request)
+    return course
+
+
+def _check_teacher(organization, teacher):
+    from apps.organizations.models import Membership
+
+    if teacher is not None and not Membership.objects.filter(
+        user=teacher, organization=organization, is_active=True
+    ).exists():
+        raise ValidationError({"teacher": ["Bu foydalanuvchi tashkilot xodimi emas."]})
+
+
+def _check_course(organization, course):
+    if course.organization_id != organization.pk:
+        raise ValidationError({"course": ["Kurs topilmadi."]})
+
+
+@transaction.atomic
+def create_group(*, organization, user, data, request=None):
+    _check_course(organization, data["course"])
+    if not data["course"].is_active:
+        raise ValidationError({"course": ["Kurs faol emas."]})
+    _check_branch(organization, data.get("branch"))
+    _check_teacher(organization, data.get("teacher"))
+    try:
+        with transaction.atomic():
+            group = Group.objects.create(organization=organization, created_by=user, **data)
+    except IntegrityError:
+        raise _unique_name_error("group", "Bu nomli guruh allaqachon bor.")
+    log_action(action="group.created", organization=organization, actor=user,
+               target=group, request=request)
+    return group
+
+
+def _close_enrollments(group_id=None, student_id=None, *, status, reason=""):
+    qs = Enrollment.objects.filter(status=EnrollmentStatus.ACTIVE)
+    if group_id is not None:
+        qs = qs.filter(group_id=group_id)
+    if student_id is not None:
+        qs = qs.filter(student_id=student_id)
+    return qs.update(status=status, left_at=timezone.localdate(), left_reason=reason)
+
+
+@transaction.atomic
+def update_group(*, group, user, data, request=None):
+    group = Group.objects.select_for_update().select_related("course").get(pk=group.pk)
+    organization = group.organization
+    if "course" in data and data["course"] != group.course:
+        raise ValidationError({"course": ["Guruh kursini o'zgartirib bo'lmaydi."]})
+    if "branch" in data:
+        _check_branch(organization, data["branch"])
+    if "teacher" in data:
+        _check_teacher(organization, data["teacher"])
+    if group.status in (GroupStatus.FINISHED, GroupStatus.ARCHIVED) and data.get(
+        "status", group.status
+    ) in (GroupStatus.PLANNED, GroupStatus.ACTIVE):
+        raise CrmConflict("group_closed", "Tugagan guruhni qayta ochib bo'lmaydi.")
+    if data.get("capacity") is not None:
+        active = group.enrollments.filter(status=EnrollmentStatus.ACTIVE).count()
+        if data["capacity"] < active:
+            raise ValidationError(
+                {"capacity": [f"Guruhda hozir {active} o'quvchi bor, sig'im bundan kam bo'lmaydi."]})
+    start = data.get("start_date", group.start_date)
+    end = data.get("end_date", group.end_date)
+    if start and end and end < start:
+        raise ValidationError({"end_date": ["Tugash sanasi boshlanishdan oldin bo'lmaydi."]})
+    old_status = group.status
+    changes = {k: {"old": str(getattr(group, k)), "new": str(v)}
+               for k, v in data.items() if getattr(group, k) != v}
+    for key, value in data.items():
+        setattr(group, key, value)
+    try:
+        with transaction.atomic():
+            group.save()
+    except IntegrityError:
+        raise _unique_name_error("group", "Bu nomli guruh allaqachon bor.")
+    if group.status in (GroupStatus.FINISHED, GroupStatus.ARCHIVED) and old_status != group.status:
+        _close_enrollments(group_id=group.pk, status=EnrollmentStatus.FINISHED, reason="Guruh tugadi")
+    if changes:
+        log_action(action="group.updated", organization=organization, actor=user,
+                   target=group, metadata={"changes": changes}, request=request)
+    return group
+
+
+@transaction.atomic
+def enroll_student(*, group, student, user, joined_at=None, price_monthly=None, request=None):
+    # Qulf tartibi: guruh qatori (sig'im poygasi uchun).
+    group = Group.objects.select_for_update().get(pk=group.pk)
+    if student.organization_id != group.organization_id:
+        raise ValidationError({"student": ["O'quvchi topilmadi."]})
+    if group.status not in (GroupStatus.PLANNED, GroupStatus.ACTIVE):
+        raise CrmConflict("group_closed", "Tugagan yoki arxivdagi guruhga qabul qilib bo'lmaydi.")
+    student = Student.objects.select_for_update().get(pk=student.pk)
+    if student.status != StudentStatus.ACTIVE:
+        raise CrmConflict("student_not_active", "Faqat faol o'quvchini guruhga qabul qilish mumkin.")
+    if Enrollment.objects.filter(group=group, student=student, status=EnrollmentStatus.ACTIVE).exists():
+        raise CrmConflict("already_enrolled", "O'quvchi bu guruhda allaqachon o'qiydi.")
+    if group.capacity is not None:
+        active = Enrollment.objects.filter(group=group, status=EnrollmentStatus.ACTIVE).count()
+        if active >= group.capacity:
+            raise CrmConflict("group_full", "Guruhda bo'sh joy yo'q.")
+    enrollment = Enrollment.objects.create(
+        group=group, student=student, joined_at=joined_at or timezone.localdate(),
+        price_monthly=price_monthly, created_by=user,
+    )
+    log_action(action="enrollment.created", organization=group.organization, actor=user,
+               target=enrollment, metadata={"group": group.pk, "student": student.pk}, request=request)
+    return enrollment
+
+
+@transaction.atomic
+def leave_group(*, enrollment, user, reason="", request=None):
+    enrollment = Enrollment.objects.select_for_update().select_related("group").get(pk=enrollment.pk)
+    if enrollment.status != EnrollmentStatus.ACTIVE:
+        raise CrmConflict("not_active", "Bu qabul allaqachon yopilgan.")
+    enrollment.status = EnrollmentStatus.LEFT
+    enrollment.left_at = timezone.localdate()
+    enrollment.left_reason = reason
+    enrollment.save(update_fields=["status", "left_at", "left_reason"])
+    log_action(action="enrollment.left", organization=enrollment.group.organization, actor=user,
+               target=enrollment, metadata={"reason": reason}, request=request)
+    return enrollment

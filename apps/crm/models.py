@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.db.models import functions as _f
 
 from apps.organizations.models import Branch, Organization
 
@@ -142,4 +143,122 @@ class Lead(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.phone})"
-    
+
+
+# --- Kurslar, guruhlar, guruhga qabul (6-bosqich, 2-qadam) ---------------------
+
+
+class Course(models.Model):
+    """Kurs (fan/yo'nalish). O'chirilmaydi: faolsizlantiriladi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="courses")
+    name = models.CharField("nomi", max_length=150)
+    description = models.TextField("tavsif", blank=True, max_length=2000)
+    price_monthly = models.DecimalField("oylik narx", max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3, default="UZS")
+    is_active = models.BooleanField("faol", default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                _f.Lower("name"), "organization", name="unique_course_name_per_org"
+            ),
+            models.CheckConstraint(condition=Q(price_monthly__gte=0), name="course_price_non_negative"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class GroupStatus(models.TextChoices):
+    PLANNED = "planned", "Rejalashtirilgan"
+    ACTIVE = "active", "Faol"
+    FINISHED = "finished", "Tugagan"
+    ARCHIVED = "archived", "Arxiv"
+
+
+class Group(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="groups")
+    branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="groups")
+    name = models.CharField("nomi", max_length=150)
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    capacity = models.PositiveSmallIntegerField("sig'im", null=True, blank=True)
+    # Bo'sh bo'lsa, kurs narxi ishlatiladi.
+    price_monthly = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=GroupStatus.choices, default=GroupStatus.PLANNED)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        indexes = [models.Index(fields=["organization", "status"], name="group_org_status_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                _f.Lower("name"), "organization", name="unique_group_name_per_org"
+            ),
+            models.CheckConstraint(condition=Q(capacity__isnull=True) | Q(capacity__gte=1),
+                                   name="group_capacity_positive"),
+            models.CheckConstraint(condition=Q(price_monthly__isnull=True) | Q(price_monthly__gte=0),
+                                   name="group_price_non_negative"),
+            models.CheckConstraint(
+                condition=Q(start_date__isnull=True) | Q(end_date__isnull=True)
+                | Q(end_date__gte=models.F("start_date")),
+                name="group_dates_ordered",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def effective_price(self):
+        return self.price_monthly if self.price_monthly is not None else self.course.price_monthly
+
+
+class EnrollmentStatus(models.TextChoices):
+    ACTIVE = "active", "O'qiydi"
+    LEFT = "left", "Chiqib ketgan"
+    FINISHED = "finished", "Tugatgan"
+
+
+class Enrollment(models.Model):
+    """O'quvchining guruhga qabuli. Tarix saqlanadi: chiqib ketsa qator o'chmaydi."""
+
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="enrollments")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="enrollments")
+    status = models.CharField(max_length=10, choices=EnrollmentStatus.choices, default=EnrollmentStatus.ACTIVE)
+    joined_at = models.DateField()
+    left_at = models.DateField(null=True, blank=True)
+    left_reason = models.CharField(max_length=300, blank=True)
+    # Chegirma: bo'sh bo'lsa, guruh narxi. 5-qadamda to'lov hisobi shundan olinadi.
+    price_monthly = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-joined_at", "-id"]
+        constraints = [
+            # Bir o'quvchi bir guruhda bir vaqtda bitta faol qabulga ega.
+            models.UniqueConstraint(
+                fields=["group", "student"], condition=Q(status="active"),
+                name="one_active_enrollment_per_group_student",
+            ),
+            models.CheckConstraint(condition=Q(price_monthly__isnull=True) | Q(price_monthly__gte=0),
+                                   name="enrollment_price_non_negative"),
+        ]
+
+    @property
+    def effective_price(self):
+        return self.price_monthly if self.price_monthly is not None else self.group.effective_price

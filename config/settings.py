@@ -162,6 +162,8 @@ SPECTACULAR_SETTINGS = {
         "StudentStatusEnum": "apps.crm.models.StudentStatus",
         "LeadStatusEnum": "apps.crm.models.LeadStatus",
         "LeadSourceEnum": "apps.crm.models.LeadSource",
+        "GroupStatusEnum": "apps.crm.models.GroupStatus",
+        "EnrollmentStatusEnum": "apps.crm.models.EnrollmentStatus",
         "ReportStatusEnum": "apps.marketplace.models.ReportStatus",
         "ReportReasonEnum": "apps.marketplace.models.ReportReason",
         "PromotionStatusEnum": "apps.marketplace.models.PromotionStatus",

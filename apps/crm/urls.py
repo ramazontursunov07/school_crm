@@ -14,5 +14,12 @@ urlpatterns = [
     path(O + "leads/", v.LeadListCreateView.as_view(), name="lead-list"),
     path(O + "leads/<int:pk>/", v.LeadDetailView.as_view(), name="lead-detail"),
     path(O + "leads/<int:pk>/convert/", v.LeadConvertView.as_view(), name="lead-convert"),
+    path(O + "students/<int:pk>/enrollments/", v.StudentEnrollmentListView.as_view(), name="student-enrollments"),
+    path(O + "courses/", v.CourseListCreateView.as_view(), name="course-list"),
+    path(O + "courses/<int:pk>/", v.CourseDetailView.as_view(), name="course-detail"),
+    path(O + "groups/", v.GroupListCreateView.as_view(), name="group-list"),
+    path(O + "groups/<int:pk>/", v.GroupDetailView.as_view(), name="group-detail"),
+    path(O + "groups/<int:pk>/enrollments/", v.GroupEnrollmentListView.as_view(), name="group-enrollments"),
+    path(O + "groups/<int:pk>/enrollments/<int:enrollment_id>/leave/", v.EnrollmentLeaveView.as_view(), name="enrollment-leave"),
     path(O + "applications/<int:pk>/to-lead/", v.ApplicationToLeadView.as_view(), name="application-to-lead"),
 ]

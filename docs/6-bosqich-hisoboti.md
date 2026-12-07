@@ -1,6 +1,6 @@
-# 6-bosqich: O'quv markazi CRM — hisobot (1-qadam)
+# 6-bosqich: O'quv markazi CRM — hisobot (1–2-qadam)
 
-Qadamlar: **1** mijozlar, o'quvchilar, ota-onalar (shu hisobot) · 2 kurslar, guruhlar, qabul · 3 dars jadvali,
+Qadamlar: 1 mijozlar, o'quvchilar, ota-onalar · **2** kurslar, guruhlar, qabul · 3 dars jadvali,
 xonalar, davomat · 4 baholar, testlar, vazifalar, materiallar · 5 to'lovlar va qarzdorlik, daromad/xarajat ·
 6 o'qituvchi ish haqi · 7 hisobotlar va bildirishnomalar.
 
@@ -40,4 +40,24 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
   a'zolik); juda kam hollarda PostgreSQL bir so'rovni «deadlock» deb to'xtatishi mumkin (ma'lumot buzilmaydi).
   Alohida tuzatish sifatida rejalashtirilgan.
 - Testlar: 586 ta, hammasi o'tdi.
+
+## 2-qadam: kurslar, guruhlar, guruhga qabul
+- **Kurslar** (`/courses/`): nom (tashkilotda unikal, harf katta-kichikligi farq qilmaydi), tavsif, oylik narx, faol/nofaol.
+  O'chirilmaydi, faolsizlantiriladi; nofaol kursga yangi guruh ochib bo'lmaydi.
+- **Guruhlar** (`/groups/`): kurs (keyin o'zgarmaydi), filial, o'qituvchi (tashkilot xodimi bo'lishi shart), sig'im,
+  oylik narx (bo'sh bo'lsa kurs narxi), boshlanish/tugash sanasi, holat `planned → active → finished/archived`.
+  Javobda `students_count`, `free_slots`, `effective_price`. Sig'imni hozirgi o'quvchilar sonidan kamaytirib bo'lmaydi.
+  Tugagan guruhni qayta ochib bo'lmaydi; guruh tugasa faol qabullar `finished` bo'ladi.
+- **Guruhga qabul** (`POST groups/<id>/enrollments/`): o'quvchi faol bo'lishi, guruh `planned`/`active` bo'lishi kerak.
+  Sig'im qulf ostida tekshiriladi (oxirgi o'rin ikki kishiga berilmaydi, parallel test bilan tekshirilgan).
+  Bir o'quvchi bir nechta guruhda o'qiy oladi, lekin bir guruhda bir vaqtda bitta faol qabul (bazada ham).
+  Qabulda individual narx (chegirma) berish mumkin; 5-bosqichdagi to'lov hisobi shundan olinadi.
+- **Chiqish** (`POST .../enrollments/<id>/leave/`): qator o'chmaydi, `left` holatiga o'tadi (sana va sabab saqlanadi),
+  keyin qayta qabul qilish mumkin. O'quvchi arxivlansa, uning faol qabullari avtomatik yopiladi.
+  O'quvchining guruhlari tarixi: `GET students/<id>/enrollments/`.
+- **Ruxsatlar:** egasi, direktor, administrator boshqaradi; hisobchi hammasini ko'radi; **o'qituvchi faqat o'z
+  guruhlarini va ularning o'quvchilarini ko'radi** (boshqa guruh — `404`), boshqarolmaydi va umumiy o'quvchilar
+  ro'yxatiga kira olmaydi.
+- Audit: `course.*`, `group.*`, `enrollment.created`, `enrollment.left`.
+- Testlar: jami 609 ta, hammasi o'tdi.
 - 

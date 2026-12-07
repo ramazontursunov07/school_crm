@@ -44,6 +44,10 @@ STUDENT_VIEW = "student.view"
 STUDENT_MANAGE = "student.manage"
 LEAD_VIEW = "lead.view"
 LEAD_MANAGE = "lead.manage"
+COURSE_VIEW = "course.view"
+COURSE_MANAGE = "course.manage"
+GROUP_VIEW = "group.view"
+GROUP_MANAGE = "group.manage"
 
 _ALL = frozenset(
     {
@@ -67,6 +71,10 @@ _ALL = frozenset(
         STUDENT_MANAGE,
         LEAD_VIEW,
         LEAD_MANAGE,
+        COURSE_VIEW,
+        COURSE_MANAGE,
+        GROUP_VIEW,
+        GROUP_MANAGE,
     }
 )
 _READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW, LISTING_VIEW})
@@ -88,9 +96,15 @@ ROLE_PERMISSIONS = {
         STUDENT_MANAGE,
         LEAD_VIEW,
         LEAD_MANAGE,
+        COURSE_VIEW,
+        COURSE_MANAGE,
+        GROUP_VIEW,
+        GROUP_MANAGE,
     },
-    Role.ACCOUNTANT: _READ_ONLY | {BILLING_VIEW, PROMOTION_VIEW, STUDENT_VIEW},
-    Role.TEACHER: _READ_ONLY,
+    Role.ACCOUNTANT: _READ_ONLY
+    | {BILLING_VIEW, PROMOTION_VIEW, STUDENT_VIEW, COURSE_VIEW, GROUP_VIEW},
+    # O'qituvchi faqat o'z guruhlarini ko'radi (view'larda cheklanadi).
+    Role.TEACHER: _READ_ONLY | {COURSE_VIEW, GROUP_VIEW},
 }
 
 

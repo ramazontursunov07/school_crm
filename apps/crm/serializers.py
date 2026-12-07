@@ -100,4 +100,98 @@ class ConvertLeadSerializer(serializers.Serializer):
     branch = serializers.PrimaryKeyRelatedField(
         queryset=Branch.objects.all(), required=False, allow_null=True
     )
-    
+
+
+# --- Kurslar, guruhlar, qabul ---------------------------------------------------
+
+from .models import Course, Enrollment, Group, GroupStatus  # noqa: E402
+
+
+class CourseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Course
+        fields = ["id", "name", "description", "price_monthly", "currency", "is_active", "created_at"]
+        read_only_fields = ["id", "currency", "created_at"]
+
+    def validate_name(self, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise serializers.ValidationError("Nomni kiriting.")
+        return value
+
+    def validate_price_monthly(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Narx manfiy bo'lishi mumkin emas.")
+        return value
+
+
+class GroupSerializer(serializers.ModelSerializer):
+    course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False, allow_null=True)
+    teacher = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False, allow_null=True)
+    course_name = serializers.CharField(source="course.name", read_only=True)
+    teacher_name = serializers.SerializerMethodField()
+    students_count = serializers.SerializerMethodField()
+    free_slots = serializers.SerializerMethodField()
+    effective_price = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Group
+        fields = ["id", "name", "course", "course_name", "branch", "teacher", "teacher_name",
+                  "capacity", "price_monthly", "effective_price", "start_date", "end_date", "status",
+                  "students_count", "free_slots", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "capacity": {"min_value": 1},
+            "price_monthly": {"min_value": 0},
+        }
+
+    def get_teacher_name(self, group) -> str | None:
+        if group.teacher is None:
+            return None
+        return group.teacher.get_full_name().strip() or group.teacher.username
+
+    def get_students_count(self, group) -> int:
+        return getattr(group, "students_count", 0)
+
+    def get_free_slots(self, group) -> int | None:
+        if group.capacity is None:
+            return None
+        return max(group.capacity - getattr(group, "students_count", 0), 0)
+
+    def validate_name(self, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise serializers.ValidationError("Nomni kiriting.")
+        return value
+
+    def validate(self, attrs):
+        start = attrs.get("start_date", getattr(self.instance, "start_date", None))
+        end = attrs.get("end_date", getattr(self.instance, "end_date", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"end_date": "Tugash sanasi boshlanishdan oldin bo'lmaydi."})
+        return attrs
+
+
+class EnrollmentSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source="student.__str__", read_only=True)
+    student_phone = serializers.CharField(source="student.phone", read_only=True)
+    group_name = serializers.CharField(source="group.name", read_only=True)
+    effective_price = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Enrollment
+        fields = ["id", "group", "group_name", "student", "student_name", "student_phone", "status",
+                  "joined_at", "left_at", "left_reason", "price_monthly", "effective_price"]
+        read_only_fields = fields
+
+
+class EnrollInputSerializer(serializers.Serializer):
+    student = serializers.IntegerField()
+    joined_at = serializers.DateField(required=False)
+    price_monthly = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
+                                             allow_null=True, min_value=0)
+
+
+class LeaveInputSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
