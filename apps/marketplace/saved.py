@@ -1,5 +1,7 @@
 """Saqlangan e'lonlar (sevimlilar): faqat kirgan foydalanuvchi uchun."""
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers, status
@@ -15,6 +17,25 @@ from .models import Listing, SavedListing
 
 # Bitta foydalanuvchi ko'pi bilan shuncha e'lon saqlay oladi (suiiste'molga qarshi).
 MAX_SAVED = 200
+
+class SavedLimitReached(ValidationError):
+    pass
+
+
+def save_listing(user, listing):
+    """E'lonni saqlaydi: `(yozuv, yangimi)`. Limit parallel so'rovlarda ham oshib ketmaydi.
+
+    Foydalanuvchi qatori qulflanadi, shundan KEYIN sanaladi: aks holda bir vaqtdagi ikki
+    so'rov ikkalasi ham "199 ta" ko'rib, 201 ta saqlab yuborardi."""
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=user.pk)
+        existing = SavedListing.objects.filter(user=user, listing=listing).first()
+        if existing is not None:
+            return existing, False
+        if SavedListing.objects.filter(user=user).count() >= MAX_SAVED:
+            raise SavedLimitReached({"detail": f"Ko'pi bilan {MAX_SAVED} ta e'lon saqlash mumkin."})
+        return SavedListing.objects.create(user=user, listing=listing), True
+
 
 _SavedState = inline_serializer("SavedState", {"saved": serializers.BooleanField()})
 
@@ -75,12 +96,7 @@ class SaveListingView(APIView):
     @extend_schema(request=None, responses={200: _SavedState, 201: _SavedState})
     def put(self, request, slug):
         listing = get_object_or_404(public_queryset(), slug=slug)
-        exists = SavedListing.objects.filter(user=request.user, listing=listing).exists()
-        if not exists and SavedListing.objects.filter(user=request.user).count() >= MAX_SAVED:
-            raise ValidationError(
-                {"detail": f"Ko'pi bilan {MAX_SAVED} ta e'lon saqlash mumkin."}
-            )
-        _, created = SavedListing.objects.get_or_create(user=request.user, listing=listing)
+        _, created = save_listing(request.user, listing)
         return Response(
             {"saved": True},
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

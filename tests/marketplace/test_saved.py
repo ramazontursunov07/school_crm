@@ -1,7 +1,11 @@
 from unittest import mock
 
 from django.core.cache import cache
-from django.db import IntegrityError, transaction
+import threading
+
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, connection, transaction
+from django.test import TransactionTestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -143,3 +147,37 @@ class SavedListingTests(TenantTestCase):
         SavedListing.objects.create(user=self.user, listing=other)
         self.user.delete()
         self.assertEqual(SavedListing.objects.count(), 0)
+
+
+class SavedLimitRaceTests(TransactionTestCase):
+    def test_parallel_saves_do_not_exceed_limit(self):
+        from apps.marketplace import saved
+        from apps.organizations.models import Organization
+
+        user = get_user_model().objects.create_user(username="u", password="Test-parol-12345")
+        org = Organization.objects.create(name="O", type=Organization.Type.LEARNING_CENTER)
+        listings = [
+            Listing.objects.create(
+                organization=org, kind="center", title=f"E{i}", description="x",
+                region="tashkent_city", phone="+998900000000", status="published",
+            )
+            for i in range(8)
+        ]
+        results = []
+
+        def worker(listing):
+            try:
+                saved.save_listing(user, listing)
+                results.append("ok")
+            except saved.SavedLimitReached:
+                results.append("limit")
+            finally:
+                connection.close()
+
+        with mock.patch("apps.marketplace.saved.MAX_SAVED", 3):
+            threads = [threading.Thread(target=worker, args=(item,)) for item in listings]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+
+        self.assertEqual(results.count("ok"), 3, results)
+        self.assertEqual(SavedListing.objects.filter(user=user).count(), 3)
