@@ -11,8 +11,15 @@ Ishlatish (serializer yoki view ichida)::
     validate_upload(request.FILES["file"], kinds=("image", "document"))
     path = default_storage.save(storage_name(file.name), file)
 
-Cheklov: rasm to'liq dekodlanmaydi (Pillow yo'q), faqat signatura tekshiriladi.
-Antivirus tekshiruvi yo'q (9-bosqich).
+Qo'shimcha himoya: PNG/JPEG o'lchamlari o'qiladi (juda katta "piksel-bomba" rad etiladi);
+rasm ichiga yashirilgan skript/PHP kodi (polyglot) rad etiladi; PDF'da avtomatik ishga
+tushadigan JavaScript/Launch/OpenAction rad etiladi; docx/xlsx ichida shifrlangan yozuv,
+OLE/ActiveX obyektlari, ichki arxivlar va zip-bomba rad etiladi.
+
+Cheklov: rasm to'liq dekodlanmaydi (Pillow yo'q); PDF tekshiruvi oddiy belgilar bo'yicha
+(obfuskatsiyalangan PDF'ni to'liq ushlamaydi). Antivirus tekshiruvi yo'q (9-bosqich).
+Fayllarni foydalanuvchilarga qaytarishda `Content-Disposition: attachment` va
+`X-Content-Type-Options: nosniff` ishlatilsin.
 """
 
 import os
@@ -27,6 +34,19 @@ MAX_FILENAME_LENGTH = 150
 # Zip ichidagi (docx/xlsx) umumiy hajm va fayllar soni: zip-bomba himoyasi
 MAX_ZIP_UNCOMPRESSED = 50 * 1024 * 1024
 MAX_ZIP_ENTRIES = 1000
+MAX_ZIP_RATIO = 200  # siqish nisbati bundan katta bo'lsa zip-bomba
+MAX_IMAGE_PIXELS = 40_000_000  # ~40 megapiksel
+MAX_IMAGE_SIDE = 12_000
+_SUBDIR = re.compile(r"^[a-z0-9_]+(/[a-z0-9_]+)*$")
+# Rasm ichida bo'lmasligi kerak bo'lgan belgilar (skript yashirilgan rasm)
+_ACTIVE_IN_IMAGE = (b"<?php", b"<script")
+# PDF'da avtomatik bajariladigan/tashqi narsalar
+_ACTIVE_IN_PDF = re.compile(
+    rb"/(JavaScript|JS|Launch|OpenAction|EmbeddedFile|RichMedia)(?![A-Za-z0-9])"
+)
+# Office zip ichida bo'lmasligi kerak (nomning oxiri yoki bo'lagi)
+_OFFICE_FORBIDDEN_PARTS = ("vbaproject.bin", "/activex/", "/embeddings/", "oleobject")
+_OFFICE_FORBIDDEN_SUFFIX = (".exe", ".dll", ".bat", ".js", ".vbs", ".zip", ".jar", ".ps1", ".sh")
 
 # Nom ichida uchrasa rad etiladigan kengaytmalar (masalan `rasm.php.jpg`)
 DANGEROUS_EXTENSIONS = frozenset(
@@ -72,6 +92,8 @@ def storage_name(original_name, subdir="uploads"):
     ext = os.path.splitext(safe_original_name(original_name))[1].lower()
     if ext not in SIGNATURES:
         raise ValueError("Ruxsat etilmagan kengaytma.")
+    if not _SUBDIR.match(subdir):
+        raise ValueError("Papka nomi noto'g'ri.")
     return f"{subdir}/{uuid.uuid4().hex}{ext}"
 
 
@@ -112,7 +134,76 @@ def validate_upload(file, *, kinds=("image", "document"), max_size=MAX_FILE_SIZE
         _fail("Fayl tarkibi kengaytmasiga mos emas.")
     if ext in _OFFICE_REQUIRED:
         _check_office_zip(file, _OFFICE_REQUIRED[ext])
+    elif entry[0] == "image":
+        _check_image(file, ext)
+    elif ext == ".pdf":
+        _check_pdf(file)
     return clean_name
+
+
+def _read_all(file):
+    file.seek(0)
+    data = file.read()
+    file.seek(0)
+    return data
+
+
+def _check_dimensions(width, height):
+    if width <= 0 or height <= 0:
+        _fail("Rasm o'lchami noto'g'ri.")
+    if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE or width * height > MAX_IMAGE_PIXELS:
+        _fail("Rasm o'lchami juda katta.")
+
+
+def _png_size(data):
+    # signatura(8) + uzunlik(4) + "IHDR"(4) + kenglik(4) + balandlik(4)
+    if len(data) < 24 or data[12:16] != b"IHDR":
+        _fail("Fayl tarkibi kengaytmasiga mos emas.")
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def _jpeg_size(data):
+    pos, end = 2, len(data)
+    while pos + 4 <= end:
+        if data[pos] != 0xFF:
+            pos += 1
+            continue
+        marker = data[pos + 1]
+        if marker == 0xFF:  # to'ldiruvchi bayt
+            pos += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker in range(0xC0, 0xD0) and marker not in (0xC4, 0xC8, 0xCC):
+            if pos + 9 > end:
+                break
+            return (
+                int.from_bytes(data[pos + 7 : pos + 9], "big"),
+                int.from_bytes(data[pos + 5 : pos + 7], "big"),
+            )
+        if length < 2:
+            break
+        pos += 2 + length
+    _fail("Fayl tarkibi kengaytmasiga mos emas.")
+
+
+def _check_image(file, ext):
+    data = _read_all(file)
+    lowered = data.lower()
+    if any(token in lowered for token in _ACTIVE_IN_IMAGE):
+        _fail("Rasm ichida shubhali kod topildi.")
+    if ext == ".png":
+        _check_dimensions(*_png_size(data))
+    elif ext in (".jpg", ".jpeg"):
+        _check_dimensions(*_jpeg_size(data))
+
+
+def _check_pdf(file):
+    data = _read_all(file)
+    if _ACTIVE_IN_PDF.search(data):
+        _fail("PDF ichida faol kontent (skript) bor.")
 
 
 def _check_office_zip(file, required_member):
@@ -129,10 +220,19 @@ def _check_office_zip(file, required_member):
             # Makro (VBA) saqlaydigan fayllar rad etiladi
             if any(n.lower().endswith("vbaproject.bin") for n in names):
                 _fail("Makroli fayllar qabul qilinmaydi.")
+            if any(info.flag_bits & 0x1 for info in infos):
+                _fail("Shifrlangan fayllar qabul qilinmaydi.")
+            for info in infos:
+                low = "/" + info.filename.lower()
+                if any(part in low for part in _OFFICE_FORBIDDEN_PARTS) or low.endswith(
+                    _OFFICE_FORBIDDEN_SUFFIX
+                ):
+                    _fail("Faylda ruxsat etilmagan ichki obyekt bor.")
+                if info.compress_size and info.file_size / info.compress_size > MAX_ZIP_RATIO:
+                    _fail("Fayl tarkibi noto'g'ri.")
             if any(n.startswith(("/", "\\")) or ".." in n.split("/") for n in names):
                 _fail("Fayl tarkibi noto'g'ri.")
     except zipfile.BadZipFile:
         _fail("Fayl buzilgan.")
     finally:
         file.seek(0)
-        

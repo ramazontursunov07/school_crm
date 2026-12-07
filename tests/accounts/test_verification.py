@@ -1,4 +1,6 @@
+import io
 import re
+from contextlib import redirect_stdout
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -20,6 +22,16 @@ NEW_PASSWORD = "Yangi-Kuchli-Parol-91"
 def last_code():
     """Oxirgi yuborilgan emaildagi 6 xonali kod."""
     return re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+
+
+def console_code(call):
+    """`SHOW_CODES_IN_CONSOLE` yoqilganda konsolga chiqqan kod. Kod logga tushmasligi ham tekshiriladi."""
+    out = io.StringIO()
+    with redirect_stdout(out), __import__("unittest").TestCase().assertNoLogs(
+        "apps.accounts.delivery", "DEBUG"
+    ):
+        response = call()
+    return response, re.search(r"\b(\d{6})\b", out.getvalue()).group(1)
 
 
 class CodeTestCase(APITestCase):
@@ -189,11 +201,10 @@ class VerifyContactTests(CodeTestCase):
 
         self.assertEqual(response.status_code, 503)
 
-    @override_settings(DEBUG=True)
+    @override_settings(DEBUG=True, SHOW_CODES_IN_CONSOLE=True)
     def test_phone_verification_flow_in_debug(self):
-        with self.assertLogs("apps.accounts.delivery", "INFO") as logs:
-            self.assertEqual(self.request_code("phone").status_code, 200)
-        code = re.search(r"\b(\d{6})\b", logs.output[0]).group(1)
+        response, code = console_code(lambda: self.request_code("phone"))
+        self.assertEqual(response.status_code, 200)
 
         response = self.confirm(code, channel="phone")
 
@@ -323,14 +334,13 @@ class PasswordResetTests(CodeTestCase):
         self.assertEqual(statuses[:10], [204] * 10)
         self.assertEqual(statuses[10], 429)
 
-    @override_settings(DEBUG=True)
+    @override_settings(DEBUG=True, SHOW_CODES_IN_CONSOLE=True)
     def test_reset_by_verified_phone(self):
         user = self.make_user()
         self.verify(user, email=False, phone=True)
 
-        with self.assertLogs("apps.accounts.delivery", "INFO") as logs:
-            self.assertEqual(self.request_reset("+998901234567").status_code, 204)
-        code = re.search(r"\b(\d{6})\b", logs.output[0]).group(1)
+        response, code = console_code(lambda: self.request_reset("+998901234567"))
+        self.assertEqual(response.status_code, 204)
 
         response = self.confirm_reset(code, identifier="+998901234567")
 

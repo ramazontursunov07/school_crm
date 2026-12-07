@@ -29,16 +29,22 @@ def _send_email(email, code):
     try:
         send_mail(SUBJECT, _message(code), None, [email])
     except Exception:
-        logger.exception("Tasdiqlash emailini yuborib bo'lmadi")
+        logger.exception("Tasdiqlash emailini yuborib bo'lmadi (%s)", _mask(email))
         return False
     return True
 
 
+def _mask(target):
+    """Log uchun: telefon/emailning faqat oxiri ko'rinadi."""
+    return f"***{str(target)[-3:]}"
+
+
 def _send_sms(phone, code):
-    if settings.DEBUG:
-        # Faqat lokal ishlab chiqish uchun: haqiqiy SMS yuborilmaydi
-        logger.info("SMS (sinov) %s: %s", phone, _message(code))
+    if settings.DEBUG and getattr(settings, "SHOW_CODES_IN_CONSOLE", False):
+        # Faqat lokal ishlab chiqish va faqat .env'da SHOW_CODES_IN_CONSOLE=True bo'lsa.
+        # Kod logga (logger) emas, to'g'ridan-to'g'ri konsolga chiqadi: log fayllariga tushmaydi.
+        print(f"[SMS sinov] {phone}: {_message(code)}", flush=True)  # noqa: T201
         return True
     # TODO(8-bosqich): SMS provayderi. Kod hech qachon logga yozilmaydi.
-    logger.error("SMS provayderi ulanmagan, kod yuborilmadi.")
+    logger.error("SMS provayderi ulanmagan, kod yuborilmadi (%s).", _mask(phone))
     return False

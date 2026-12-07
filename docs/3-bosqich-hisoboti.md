@@ -145,3 +145,10 @@ Testlar bo'yicha:
 
 4-bosqich: tariflar, 14 kunlik sinov, oylik/yillik obunalar, hisob-faktura va to'lovlar.
  
+
+## Qo'shimcha tuzatishlar (kamchiliklar)
+
+1. **Kodlar loglarda ko'rinmasin.** `delivery.py` endi kodni logga yozmaydi (faqat niqoblangan manzil). Lokalda ko'rish uchun `.env`: `DJANGO_DEBUG=True` va `SHOW_CODES_IN_CONSOLE=True`; kod faqat konsolga chiqadi, log fayliga tushmaydi. `SafeConsoleEmailBackend`: `DEBUG=False` da xat matni (kod) konsolga/docker logiga chiqmaydi. `RedactCodesFilter`: tasodifan yozilgan "kod: 123456" loglarda `******` bo'ladi.
+2. **Redis orqali so'rovlar sonini cheklash.** `REDIS_URL` berilsa kesh va throttle hisoblagichlari Redis'da (gunicorn worker'lari orasida umumiy). `Docker-compose.yml` ga `redis` xizmati qo'shildi. `REDIS_URL` yo'q yoki `manage.py test` bo'lsa, xotira keshi ishlatiladi. Redis ishlamay qolsa, cheklovga tushadigan manzillar xato qaytaradi (keyinchalik kuzatuv bilan birga qaraladi).
+3. **Fayl yuklash xavfsizligi.** PNG/JPEG o'lchami tekshiriladi (40 MP va 12000 px dan katta rad), rasm ichidagi `<?php`/`<script` rad, PDF'da `/JavaScript`, `/Launch`, `/OpenAction`, `/EmbeddedFile` rad, docx/xlsx ichida shifrlangan yozuv, OLE/ActiveX, ichki exe/zip va siqish nisbati 200 dan katta zip rad; `storage_name` papka nomini tekshiradi.
+4. 

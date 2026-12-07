@@ -179,9 +179,9 @@ SPECTACULAR_SETTINGS = {
 }
 
 # Email: lokalda kodlar konsolga chiqadi. Serverda SMTP sozlamalari .env'dan.
-EMAIL_BACKEND = os.getenv(
-    "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-)
+EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "apps.core.log_safety.SafeConsoleEmailBackend")
+# Faqat lokal ishlab chiqishda (DEBUG=True) SMS kodini konsolga chiqarish.
+SHOW_CODES_IN_CONSOLE = os.getenv("SHOW_CODES_IN_CONSOLE", "False") == "True"
 EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "25"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
@@ -189,17 +189,39 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "False") == "True"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "School CRM <no-reply@localhost>")
 
+# Keshlash va so'rovlar sonini cheklash (throttle) hisoblagichlari. Gunicorn'da bir necha
+# worker bor: har birining xotirasi alohida bo'lgani uchun cheklov ular orasida bo'linib
+# ketardi. Shu sababli serverda Redis (REDIS_URL) ishlatiladi. REDIS_URL yo'q bo'lsa yoki
+# testlar ishlayotgan bo'lsa, oddiy xotira keshi (testlar `cache.clear()` ishlatadi).
+REDIS_URL = os.getenv("REDIS_URL", "")
+if REDIS_URL and "test" not in sys.argv:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": "school_crm",
+            "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+        }
+    }
+else:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
 LOG_DIR = BASE_DIR / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {"redact_codes": {"()": "apps.core.log_safety.RedactCodesFilter"}},
     "formatters": {
         "standard": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"},
     },
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "standard"},
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+            "filters": ["redact_codes"],
+        },
         "error_file": {
             "class": "logging.handlers.RotatingFileHandler",
             "filename": LOG_DIR / "errors.log",
@@ -208,6 +230,7 @@ LOGGING = {
             "encoding": "utf-8",
             "level": "ERROR",
             "formatter": "standard",
+            "filters": ["redact_codes"],
             "delay": True,
         },
     },

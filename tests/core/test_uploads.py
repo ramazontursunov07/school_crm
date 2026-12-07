@@ -7,7 +7,19 @@ from rest_framework.exceptions import ValidationError
 
 from apps.core.uploads import safe_original_name, storage_name, validate_upload
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+def png(width=10, height=10):
+    return (
+        b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR"
+        + width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00" + b"0" * 16
+    )
+
+
+def jpeg(width=10, height=10):
+    sof = b"\xff\xc0" + (11).to_bytes(2, "big") + b"\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00"
+    return b"\xff\xd8" + b"\xff\xe0" + (4).to_bytes(2, "big") + b"JF" + sof + b"\xff\xd9"
+
+
+PNG = png()
 
 
 def make_zip(members):
@@ -71,6 +83,59 @@ class ValidateUploadTests(SimpleTestCase):
         self.assertEqual(file.read(), PNG)
 
 
+class ContentSafetyTests(SimpleTestCase):
+    def assertRejected(self, name, data):
+        with self.assertRaises(ValidationError):
+            validate_upload(upload(name, data))
+
+    def test_valid_jpeg(self):
+        self.assertEqual(validate_upload(upload("a.jpg", jpeg())), "a.jpg")
+
+    def test_png_without_header_chunk_is_rejected(self):
+        self.assertRejected("a.png", b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+
+    def test_pixel_bomb_is_rejected(self):
+        self.assertRejected("a.png", png(60000, 60000))
+        self.assertRejected("a.png", png(8000, 8000))  # 64 MP
+        self.assertRejected("a.jpg", jpeg(60000, 60000))
+        self.assertRejected("a.png", png(0, 10))
+
+    def test_jpeg_without_frame_header_is_rejected(self):
+        self.assertRejected("a.jpg", b"\xff\xd8\xff\xd9" + b"0" * 20)
+
+    def test_script_hidden_in_image_is_rejected(self):
+        self.assertRejected("a.png", png() + b"<?php system($_GET['x']); ?>")
+        self.assertRejected("a.jpg", jpeg() + b"<script>alert(1)</script>")
+
+    def test_pdf_with_active_content_is_rejected(self):
+        self.assertRejected("a.pdf", b"%PDF-1.7 /OpenAction << /S /JavaScript /JS (x) >>")
+        self.assertRejected("a.pdf", b"%PDF-1.7 /Launch /EmbeddedFile")
+        validate_upload(upload("a.pdf", b"%PDF-1.7 /ABCDEF+Font /AAAA /JSON"))
+
+    def test_office_zip_with_embedded_objects_is_rejected(self):
+        base = ["[Content_Types].xml", "word/document.xml"]
+        self.assertRejected("a.docx", make_zip(base + ["word/embeddings/oleObject1.bin"]))
+        self.assertRejected("a.docx", make_zip(base + ["word/activeX/activeX1.xml"]))
+        self.assertRejected("a.docx", make_zip(base + ["payload.exe"]))
+
+    def test_encrypted_office_zip_is_rejected(self):
+        data = bytearray(make_zip(["[Content_Types].xml", "word/document.xml"]))
+        # mahalliy sarlavha (0x04034b50) va markaziy katalogda "shifrlangan" bayrog'ini o'rnatish
+        for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            index = 0
+            while (index := data.find(signature, index)) != -1:
+                data[index + offset] |= 0x1
+                index += 4
+        self.assertRejected("a.docx", bytes(data))
+
+    def test_zip_bomb_is_rejected(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "x")
+            archive.writestr("word/document.xml", "0" * (5 * 1024 * 1024))
+        self.assertRejected("a.docx", buffer.getvalue())
+
+
 class NamesTests(SimpleTestCase):
     def test_safe_original_name_strips_path(self):
         self.assertEqual(safe_original_name("../../etc/Foto.JPG"), "Foto.JPG")
@@ -81,6 +146,12 @@ class NamesTests(SimpleTestCase):
         self.assertTrue(first.startswith("uploads/") and first.endswith(".jpg"))
         self.assertNotIn("Foto", first)
         self.assertNotEqual(first, storage_name("../Foto.JPG"))
+
+    def test_storage_name_rejects_bad_subdir(self):
+        for subdir in ("../etc", "/abs", "a//b", "A b", ""):
+            with self.assertRaises(ValueError):
+                storage_name("a.png", subdir=subdir)
+        self.assertTrue(storage_name("a.png", subdir="org_1/docs").startswith("org_1/docs/"))
 
     def test_storage_name_rejects_unknown_extension(self):
         with self.assertRaises(ValueError):
