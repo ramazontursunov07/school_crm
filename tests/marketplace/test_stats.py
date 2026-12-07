@@ -94,6 +94,42 @@ class ViewCountTests(StatsBase):
         self.assertEqual((s.views, s.promoted_views), (2, 1))
 
 
+class DuplicateViewTests(StatsBase):
+    def views(self):
+        row = ListingDailyStat.objects.first()
+        return row.views if row else 0
+
+    def test_bots_and_empty_agents_not_counted(self):
+        for agent in ("Googlebot/2.1", "curl/8.0", "python-requests/2.31", "HeadlessChrome", ""):
+            self.visit(ip="5.5.5.5", agent=agent)
+        self.assertEqual(self.views(), 0)
+
+    def test_head_request_not_counted(self):
+        APIClient().head(self.url, REMOTE_ADDR="6.6.6.6", HTTP_USER_AGENT="Mozilla/5.0")
+        self.assertEqual(self.views(), 0)
+
+    def test_rotating_user_agents_from_one_ip_is_capped(self):
+        from apps.marketplace import stats
+
+        for i in range(stats.MAX_VIEWS_PER_IP_PER_HOUR + 20):
+            self.visit(ip="8.8.8.8", agent=f"Mozilla/5.0 v{i}")
+        self.assertEqual(self.views(), stats.MAX_VIEWS_PER_IP_PER_HOUR)
+
+    def test_forged_forwarded_header_is_ignored_without_proxies(self):
+        for i in range(3):
+            APIClient().get(self.url, REMOTE_ADDR="4.4.4.4", HTTP_USER_AGENT="Mozilla/5.0",
+                            HTTP_X_FORWARDED_FOR=f"10.0.0.{i}")
+        self.assertEqual(self.views(), 1)
+
+    def test_failed_write_does_not_lock_visitor_out(self):
+        from unittest import mock
+
+        with mock.patch("apps.marketplace.stats.ListingDailyStat.objects.filter", side_effect=RuntimeError):
+            self.visit(ip="7.7.7.7")
+        self.visit(ip="7.7.7.7")
+        self.assertEqual(self.views(), 1)
+
+
 class StatsApiTests(StatsBase):
     def test_listing_stats_totals_and_daily(self):
         self.visit(ip="1.1.1.1")

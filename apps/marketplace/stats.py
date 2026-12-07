@@ -1,6 +1,7 @@
 """E'lon statistikasi: ko'rishlar va tashkilot uchun hisobotlar."""
 
 import hashlib
+import re
 from datetime import datetime, time, timedelta
 
 from django.core.cache import cache
@@ -13,6 +14,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
+from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
 from apps.organizations import roles
@@ -33,17 +35,62 @@ VIEW_DEDUP_SECONDS = 3600
 MAX_DAYS = 365
 
 
+# Bitta IP bir soatda ko'pi bilan shuncha ko'rishni hisoblatadi (User-Agent'ni almashtirib
+# hisoblagichni sun'iy oshirishga qarshi).
+MAX_VIEWS_PER_IP_PER_HOUR = 60
+_BOT = re.compile(
+    r"bot|crawl|spider|slurp|curl|wget|python-requests|httpclient|headless|monitor|preview|facebookexternalhit",
+    re.IGNORECASE,
+)
+
+
+def _client_ip(request):
+    # Proksi ortida `REMOTE_ADDR` proksining o'zi bo'ladi: DRF'ning `NUM_PROXIES` sozlamasiga
+    # asoslangan usuli ishlatiladi (soxta X-Forwarded-For'ga ishonmaydi).
+    return BaseThrottle().get_ident(request)
+
+
+def _digest(*parts):
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
+
+
 def _visitor_key(request, listing):
-    ip = request.META.get("REMOTE_ADDR", "")
     agent = request.META.get("HTTP_USER_AGENT", "")[:200]
-    digest = hashlib.sha256(f"{ip}|{agent}".encode()).hexdigest()[:32]
-    return f"listing-view:{listing.pk}:{digest}"
+    return f"listing-view:{listing.pk}:{_digest(_client_ip(request), agent)}"
+
+
+def _ip_over_limit(request):
+    key = f"listing-view-ip:{_digest(_client_ip(request))}"
+    if cache.add(key, 1, VIEW_DEDUP_SECONDS):
+        return False
+    try:
+        return cache.incr(key) > MAX_VIEWS_PER_IP_PER_HOUR
+    except ValueError:  # kalit shu orada tugab qoldi
+        return False
+
+
+def is_countable(request):
+    """Faqat oddiy GET va haqiqiy brauzerga o'xshash so'rovlar hisoblanadi."""
+    if request.method != "GET":
+        return False
+    agent = request.META.get("HTTP_USER_AGENT", "")
+    return bool(agent) and not _BOT.search(agent)
 
 
 def record_view(request, listing):
-    """Ommaviy e'lon ochilishini sanaydi. Xato bo'lsa ham sahifa ochilishiga halal bermaydi."""
+    """Ommaviy e'lon ochilishini sanaydi. Xato bo'lsa ham sahifa ochilishiga halal bermaydi.
+
+    Takroriy hisoblashdan himoya: (1) botlar va HEAD so'rovlari sanalmaydi; (2) bir mehmon
+    (IP + User-Agent) bir e'lonni soatiga bir marta; (3) bitta IP soatiga cheklangan sondagi
+    ko'rishni; (4) hisoblash bazaga yozilmasa, mehmon "ko'rgan" deb belgilanib qolmaydi."""
+    key = None
     try:
-        if not cache.add(_visitor_key(request, listing), 1, VIEW_DEDUP_SECONDS):
+        if not is_countable(request):
+            return False
+        key = _visitor_key(request, listing)
+        if not cache.add(key, 1, VIEW_DEDUP_SECONDS):
+            return False
+        if _ip_over_limit(request):
             return False
         promoted = 1 if getattr(listing, "is_promoted", False) else 0
         today = timezone.localdate()
@@ -63,6 +110,11 @@ def record_view(request, listing):
                     )
         return True
     except Exception:  # noqa: BLE001 - statistika asosiy so'rovni buzmasligi kerak
+        if key is not None:
+            try:
+                cache.delete(key)
+            except Exception:  # noqa: BLE001
+                pass
         return False
 
 
