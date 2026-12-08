@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     Assessment, Attendance, Course, Enrollment, Grade, Group, Guardian, Homework, HomeworkResult, Lead,
-    Lesson, Material, Room, ScheduleSlot, Student,
+    Lesson, Material, Room, ScheduleSlot, Student, TuitionPayment, Expense,
 )
 
 
@@ -96,3 +96,17 @@ class HomeworkResultAdmin(admin.ModelAdmin):
 class MaterialAdmin(admin.ModelAdmin):
     list_display = ("title", "group", "file_name", "created_at")
     search_fields = ("title", "group__name")
+
+
+@admin.register(TuitionPayment)
+class TuitionPaymentAdmin(admin.ModelAdmin):
+    list_display = ("id", "organization", "student", "group", "amount", "method", "paid_at", "status")
+    list_filter = ("status", "method")
+    search_fields = ("student__first_name", "student__last_name", "organization__name")
+
+
+@admin.register(Expense)
+class ExpenseAdmin(admin.ModelAdmin):
+    list_display = ("id", "organization", "category", "amount", "spent_at", "status")
+    list_filter = ("status", "category")
+    search_fields = ("description", "organization__name")

@@ -104,4 +104,31 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
 - **Cheklovlar:** o'quvchi/ota-ona ilovasi orqali ko'rish va topshirish 8-bosqichda; fayllar hozir mahalliy diskda
   (S3/zaxira va antivirus — 9-bosqich); o'qituvchi uchun baho tahrir muddati (davomatdagi 3 kun kabi) qo'yilmagan.
 - Testlar: jami 724 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 5-qadam: to'lovlar, qarzdorlik, daromad va xarajat
+
+- **To'lov qabul qilish** (`POST finance/payments/`): o'quvchi + guruh (qabul qilingan bo'lishi shart), summa > 0, usul
+  (`cash/card/transfer/other`), sana (kelajakda bo'lmaydi; bo'sh bo'lsa bugun), izoh. Eslatma: `organizations/<id>/payments/`
+  — bu CRM obunasi to'lovlari (4-bosqich), o'quvchi to'lovlari esa `finance/payments/` ostida.
+- **Takroriy so'rovdan himoya:** ixtiyoriy `client_ref` (mijoz beradigan noyob belgi). Tarmoq uzilib so'rov qayta yuborilsa,
+  ikkinchi to'lov yozilmaydi — avvalgisi `200` bilan qaytadi; bir vaqtda kelgan so'rovlarda ham (bazadagi noyoblik + parallel test).
+  Xuddi shu `client_ref` boshqa summa/o'quvchi bilan kelsa — `409 client_ref_mismatch`.
+- **Bekor qilish:** to'lov va xarajat o'chirilmaydi, `void` qilinadi (sabab majburiy, kim va qachon saqlanadi, audit). Bekor qilingan
+  to'lov qarzdorlik hisobiga kirmaydi. To'lovni bekor qilish — egasi, direktor, hisobchi; administrator faqat qabul qiladi.
+- **Qarzdorlik** (saqlanmaydi, har safar hisoblanadi): qabul oyidan boshlab chiqish sanasi (yoki bugun) oyigacha har kalendar oy
+  uchun **to'liq** oylik narx (qabulning individual narxi yoki guruh/kurs narxi); bir oyda ikki marta qabul bitta oy hisoblanadi;
+  kelajakdagi qabul hisoblanmaydi. Qarz = hisoblangan − to'langan; ortiqcha to'lov oldindan to'lov (`balance > 0`).
+  `GET students/<id>/balance/` (guruhlar kesimida), `GET finance/debtors/` (qarzdorlar, qarz bo'yicha kamayish tartibida;
+  `group`, `q`, `min_debt`, `limit` ≤ 500).
+- **Xarajatlar** (`finance/expenses/`): kategoriya (ijara, ish haqi, kommunal, marketing, jihoz, boshqa), summa, sana, filial, izoh;
+  o'zgartirish va bekor qilish. Egasi, direktor, hisobchi boshqaradi.
+- **Xulosa** (`GET finance/summary/?from&to`, standart — joriy oy, maks. 366 kun): daromad, xarajat, sof natija, usullar va kategoriyalar
+  bo'yicha, oylar kesimida. Faqat egasi, direktor, hisobchi.
+- **Ruxsatlar:** o'qituvchiga hamma moliya yopiq; administrator to'lov qabul qiladi va to'lov/qarzdorlarni ko'radi; hisobchi va yuqori
+  rollar hammasi. Yozish CRM obunasini talab qiladi, o'qish doim ochiq.
+- Audit: `tuition_payment.created/voided`, `expense.created/updated/voided`.
+- **Cheklovlar:** narx o'zgartirilsa, o'tmish oylar ham yangi narx bilan qayta hisoblanadi; oy kunlarga bo'linmaydi (to'liq oy);
+  to'lov oyga emas, (o'quvchi, guruh) ga bog'lanadi; chek/kvitansiya PDF, real Payme/Click orqali to'lov, filial bo'yicha rol
+  cheklovi va valyuta tanlash yo'q; qarzdorlar ro'yxati xotirada hisoblanadi (minglab o'quvchigacha mos, kattasi uchun 9-bosqichda keshlanadi).
+- Testlar: jami 748 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

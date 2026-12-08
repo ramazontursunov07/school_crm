@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import academic_views as av
+from . import finance_views as fv
 from . import schedule_views as sv
 from . import views as v
 
@@ -46,4 +47,13 @@ urlpatterns = [
     path(O + "materials/", av.MaterialListCreateView.as_view(), name="material-list"),
     path(O + "materials/<int:pk>/", av.MaterialDetailView.as_view(), name="material-detail"),
     path(O + "materials/<int:pk>/download/", av.MaterialDownloadView.as_view(), name="material-download"),
+    path(O + "finance/payments/", fv.PaymentListCreateView.as_view(), name="fin-payment-list"),
+    path(O + "finance/payments/<int:pk>/", fv.PaymentDetailView.as_view(), name="fin-payment-detail"),
+    path(O + "finance/payments/<int:pk>/void/", fv.PaymentVoidView.as_view(), name="fin-payment-void"),
+    path(O + "finance/expenses/", fv.ExpenseListCreateView.as_view(), name="fin-expense-list"),
+    path(O + "finance/expenses/<int:pk>/", fv.ExpenseDetailView.as_view(), name="fin-expense-detail"),
+    path(O + "finance/expenses/<int:pk>/void/", fv.ExpenseVoidView.as_view(), name="fin-expense-void"),
+    path(O + "finance/debtors/", fv.DebtorsView.as_view(), name="fin-debtors"),
+    path(O + "finance/summary/", fv.FinanceSummaryView.as_view(), name="fin-summary"),
+    path(O + "students/<int:pk>/balance/", fv.StudentBalanceView.as_view(), name="student-balance"),
 ]

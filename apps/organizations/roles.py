@@ -56,6 +56,12 @@ ATTENDANCE_VIEW = "attendance.view"
 ATTENDANCE_MARK = "attendance.mark"
 ACADEMIC_VIEW = "academic.view"
 ACADEMIC_MANAGE = "academic.manage"
+PAYMENT_VIEW = "payment.view"
+PAYMENT_MANAGE = "payment.manage"
+PAYMENT_VOID = "payment.void"
+EXPENSE_VIEW = "expense.view"
+EXPENSE_MANAGE = "expense.manage"
+FINANCE_REPORT = "finance.report"
 
 _ALL = frozenset(
     {
@@ -91,6 +97,12 @@ _ALL = frozenset(
         ATTENDANCE_MARK,
         ACADEMIC_VIEW,
         ACADEMIC_MANAGE,
+        PAYMENT_VIEW,
+        PAYMENT_MANAGE,
+        PAYMENT_VOID,
+        EXPENSE_VIEW,
+        EXPENSE_MANAGE,
+        FINANCE_REPORT,
     }
 )
 _READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW, LISTING_VIEW})
@@ -124,10 +136,13 @@ ROLE_PERMISSIONS = {
         ATTENDANCE_MARK,
         ACADEMIC_VIEW,
         ACADEMIC_MANAGE,
+        PAYMENT_VIEW,
+        PAYMENT_MANAGE,
     },
     Role.ACCOUNTANT: _READ_ONLY
     | {BILLING_VIEW, PROMOTION_VIEW, STUDENT_VIEW, COURSE_VIEW, GROUP_VIEW,
-       ROOM_VIEW, SCHEDULE_VIEW, ATTENDANCE_VIEW},
+       ROOM_VIEW, SCHEDULE_VIEW, ATTENDANCE_VIEW,
+       PAYMENT_VIEW, PAYMENT_MANAGE, PAYMENT_VOID, EXPENSE_VIEW, EXPENSE_MANAGE, FINANCE_REPORT},
     # O'qituvchi faqat o'z guruhlarini ko'radi (view'larda cheklanadi).
     Role.TEACHER: _READ_ONLY
     | {COURSE_VIEW, GROUP_VIEW, ROOM_VIEW, SCHEDULE_VIEW, ATTENDANCE_VIEW, ATTENDANCE_MARK,
