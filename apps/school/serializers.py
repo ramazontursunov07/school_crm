@@ -63,6 +63,9 @@ class SchoolClassSerializer(serializers.ModelSerializer):
             "homeroom_teacher", "homeroom_teacher_name", "capacity", "is_active", "created_at",
         ]
         read_only_fields = ["id", "title", "academic_year_name", "homeroom_teacher_name", "created_at"]
+        # DRF cheklovlardan avtomatik validatorlar qo'shib, sinf rahbarini majburiy qilib qo'yadi.
+        # Takrorlanishni xizmat qatlami o'zi tekshiradi (`409 class_exists` / `homeroom_busy`).
+        validators = []
         extra_kwargs = {
             "grade": {"min_value": 0, "max_value": 12},
             "capacity": {"min_value": 1, "max_value": 100},
@@ -84,4 +87,3 @@ class SchoolClassSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"academic_year": "O'quv yilini o'zgartirib bo'lmaydi."})
             attrs.pop("academic_year", None)
         return attrs
-    

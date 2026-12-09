@@ -53,12 +53,14 @@ class AccessTests(SchoolBase):
 
     def test_roles(self):
         self.year()
-        for role, can_write in ((Role.DIRECTOR, True), (Role.ADMIN, True), (Role.ACCOUNTANT, False), (Role.TEACHER, False)):
+        cases = ((Role.DIRECTOR, True), (Role.ADMIN, True), (Role.ACCOUNTANT, False), (Role.TEACHER, False))
+        for index, (role, can_write) in enumerate(cases):
             user = self.make_user(role.value)
             self.join(user, self.org, role)
             self.login(user)
             self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 200, role)
-            r = self.client.post(self.url("school-year-list"), {"name": f"Y-{role.value}", "starts_on": "2030-09-01", "ends_on": "2031-05-31"})
+            start = 2030 + index * 2  # yillar kesishmasin
+            r = self.client.post(self.url("school-year-list"), {"name": f"Y-{role.value}", "starts_on": f"{start}-09-01", "ends_on": f"{start + 1}-05-31"})
             self.assertEqual(r.status_code, 201 if can_write else 403, (role, r.content))
 
     def test_other_organization_is_hidden(self):
@@ -147,7 +149,7 @@ class YearTests(SchoolBase):
     def test_update_cannot_overlap_other_year(self):
         a = self.year()
         b = self.year("2027-2028", "2027-09-01", "2028-05-31")
-        r = self.client.patch(self.url("school-year-detail", b["id"]), {"starts_on": "2027-03-01"})
+        r = self.client.patch(self.url("school-year-detail", b["id"]), {"starts_on": "2027-05-15"})
         self.assertEqual((r.status_code, self.error_code(r)), (409, "year_overlap"))
         self.assertNotEqual(a["id"], b["id"])
 
