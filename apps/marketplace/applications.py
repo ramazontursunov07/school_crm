@@ -151,6 +151,12 @@ def create_application(*, listing, user, name, phone, message, request=None):
         metadata={"listing": listing.pk},
         request=request,
     )
+    from apps.notifications.services import notify_roles, safe_notify
+
+    safe_notify(
+        notify_roles, organization=listing.organization,
+        roles=[roles.Role.OWNER, roles.Role.DIRECTOR, roles.Role.ADMIN], kind="application.received",
+        title="Yangi ariza keldi", body=f"{name}: {listing.title}"[:500], target=application)
     return application
 
 

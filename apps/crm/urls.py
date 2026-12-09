@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import academic_views as av
 from . import finance_views as fv
+from . import report_views as rv
 from . import salary_views as slv
 from . import schedule_views as sv
 from . import views as v
@@ -67,4 +68,8 @@ urlpatterns = [
     path(O + "salary/payments/<int:pk>/void/", slv.SalaryPaymentVoidView.as_view(), name="salary-payment-void"),
     path(O + "salary/balances/", slv.SalaryBalancesView.as_view(), name="salary-balances"),
     path(O + "salary/my/", slv.MySalaryView.as_view(), name="salary-my"),
+    path(O + "reports/overview/", rv.OverviewView.as_view(), name="report-overview"),
+    path(O + "reports/branches/", rv.BranchesReportView.as_view(), name="report-branches"),
+    path(O + "reports/leads/", rv.LeadFunnelView.as_view(), name="report-leads"),
+    path(O + "reports/groups/", rv.GroupsReportView.as_view(), name="report-groups"),
 ]

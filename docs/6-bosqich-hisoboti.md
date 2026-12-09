@@ -158,4 +158,34 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
   yangisiga yoziladi (tasdiqlangan oylarga ta'sir qilmaydi); soliq/ushlanmalar (daromad solig'i, pensiya) hisoblanmaydi; dars davomiyligi
   yoki o'rinbosar o'qituvchi hisobga olinmaydi; ish haqi varaqasi PDF/kvitansiya yo'q.
 - Testlar: jami 778 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
-- 
+
+## 7-qadam: filiallar kesimidagi hisobotlar va bildirishnomalar
+
+**Hisobotlar** (`reports/…`, davr `from/to`, standart — joriy oy, maks. 366 kun; `branch` filtri):
+- `reports/overview/` — o'quvchilar (faol/to'xtatilgan/arxiv/davrdagi yangi), guruhlar, mijozlar (yangi/o'quvchi bo'lgan/ochiq), davomat foizi
+  va (moliya ruxsati bo'lsa) tushum, xarajat, sof natija, umumiy qarz.
+- `reports/branches/` — har filial uchun faol o'quvchi/guruh, tushum, xarajat, sof natija; "Umumiy (filialsiz)" qatori alohida.
+- `reports/leads/` — mijozlar voronkasi: davrda yaratilganlar holat va manba bo'yicha, konversiya foizi.
+- `reports/groups/` — faol va rejalashtirilgan guruhlar: o'quvchilar soni, to'lish foizi, davomat foizi, qarz (moliya ruxsati bo'lsa).
+- Filialga tegishlilik: o'quvchi/mijoz/guruh/xarajat — o'z `branch` maydoni; to'lov va davomat — guruh filiali.
+- **Ruxsatlar:** egasi, direktor, administrator, hisobchi umumiy ko'rsatkichlarni ko'radi; pul ko'rsatkichlari (`finance`, `debt`, `reports/branches/`)
+  faqat egasi, direktor, hisobchiga; o'qituvchiga hisobotlar yopiq. **Filialga biriktirilgan** (`membership.branch`) va egasi/direktor bo'lmagan xodim
+  hisobotlarda faqat o'z filialini ko'radi; boshqa filialni so'rasa `403 branch_forbidden`.
+
+**Bildirishnomalar** (yangi `apps/notifications`, `notifications/…`): ilova ichidagi xabarlar, har foydalanuvchiga tashkilot ichida.
+- `GET notifications/` (`unread`, `kind` filtri), `GET notifications/unread-count/`, `POST notifications/<id>/read/`, `POST notifications/read-all/`.
+  Faqat o'zining bildirishnomalarini ko'radi/belgilaydi (boshqasiniki — 404); obuna tugagan bo'lsa ham ishlaydi.
+- Hodisalar: Marketplace'dan yangi ariza (egasi, direktor, administratorga), o'quvchi to'lovi bekor qilindi (egasi, direktorga; bajaruvchiga emas),
+  ish haqi hisob-kitobi tasdiqlandi va avans/ish haqi berildi (shu xodimga). Bildirishnoma xatosi asosiy amalni (ariza, to'lov) bekor qilmaydi (jurnalga yoziladi).
+- Email/SMS/push 8-bosqichda shu yozuvlar asosida yuboriladi.
+
+**Cheklovlar:** filial bo'yicha cheklash faqat hisobotlarda; o'quvchilar, to'lovlar, guruhlar ro'yxatlari hamma filiallarni ko'rsatadi (filial bo'yicha
+rol cheklovi keyingi bosqichlarga qoldi); mijozning "o'quvchi bo'lgan" sanasi alohida saqlanmaydi, voronka davrda yaratilgan mijozlar bo'yicha;
+eski bildirishnomalarni tozalash va qarz haqida avtomatik eslatmalar fon vazifalari bilan 9-bosqichda; qarz/umumiy ko'rsatkichlar xotirada hisoblanadi.
+- Testlar: jami 810 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 6-bosqich yakuni
+
+Reja bo'yicha barcha bandlar bajarildi: mijozlar/o'quvchilar/ota-onalar, kurslar/guruhlar/qabul, jadval/xonalar/davomat,
+baholar/testlar/vazifalar/materiallar, to'lovlar/qarzdorlik/daromad-xarajat, o'qituvchi ish haqi, filiallar/hisobotlar/bildirishnomalar,
+Marketplace arizalarini CRM'ga o'tkazish (1-qadam). Ma'lum cheklovlar har qadam bo'limida yozilgan.

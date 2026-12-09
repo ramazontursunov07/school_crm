@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "apps.billing",
     "apps.marketplace",
     "apps.crm",
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [

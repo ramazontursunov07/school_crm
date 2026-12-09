@@ -165,7 +165,15 @@ def _void(obj, *, user, reason, action, request=None):
 
 @transaction.atomic
 def void_payment(*, payment, user, reason, request=None):
-    return _void(payment, user=user, reason=reason, action="tuition_payment.voided", request=request)
+    locked = _void(payment, user=user, reason=reason, action="tuition_payment.voided", request=request)
+    from apps.notifications.services import notify_roles, safe_notify
+    from apps.organizations.roles import Role
+
+    safe_notify(
+        notify_roles, organization=locked.organization, roles=[Role.OWNER, Role.DIRECTOR], exclude=user,
+        kind="payment.voided", title="To'lov bekor qilindi", body=f"{locked.amount}: {reason.strip()}"[:500],
+        target=locked)
+    return locked
 
 
 # --- Xarajatlar ------------------------------------------------------------------

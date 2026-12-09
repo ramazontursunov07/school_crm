@@ -36,6 +36,12 @@ from .models import (
 )
 from .services import CrmConflict
 
+
+def _notify_employee(organization, employee, kind, title, body, target):
+    from apps.notifications.services import notify, safe_notify
+
+    safe_notify(notify, organization=organization, users=[employee], kind=kind, title=title, body=body, target=target)
+
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 
@@ -194,6 +200,8 @@ def approve_sheet(*, sheet, user, request=None):
     sheet.save()
     log_action(action="salary_sheet.approved", organization=sheet.organization, actor=user, target=sheet,
                metadata={"user": sheet.user_id, "month": str(sheet.month), "total": str(sheet.total)}, request=request)
+    _notify_employee(sheet.organization, sheet.user_id, "salary.approved", "Ish haqi hisob-kitobi tasdiqlandi",
+                     f"{sheet.month:%Y-%m}: {sheet.total}", sheet)
     return sheet
 
 
@@ -229,6 +237,7 @@ def create_payment(*, organization, user, data, request=None):
         return existing, False
     log_action(action="salary_payment.created", organization=organization, actor=user, target=payment,
                metadata={"user": employee.pk, "amount": str(payment.amount), "kind": kind}, request=request)
+    _notify_employee(organization, employee.pk, "salary.paid", f"{label} berildi", f"{payment.amount}", payment)
     return payment, True
 
 
