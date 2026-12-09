@@ -1,24 +1,30 @@
 from django.contrib import admin
 
-from .models import AcademicYear, SchoolClass, Term
+from .models import AcademicYear, GradeLevel, SchoolClass, SchoolSettings, Term
 
 
-class TermInline(admin.TabularInline):
-    model = Term
-    extra = 0
+@admin.register(SchoolSettings)
+class SchoolSettingsAdmin(admin.ModelAdmin):
+    list_display = ("organization", "country", "grading_scale", "period_type")
 
 
 @admin.register(AcademicYear)
 class AcademicYearAdmin(admin.ModelAdmin):
-    list_display = ("name", "organization", "starts_on", "ends_on", "is_current")
-    list_filter = ("is_current",)
+    list_display = ("name", "organization", "start_date", "end_date", "is_current")
     search_fields = ("name", "organization__name")
-    inlines = [TermInline]
+
+
+@admin.register(Term)
+class TermAdmin(admin.ModelAdmin):
+    list_display = ("name", "year", "start_date", "end_date")
+
+
+@admin.register(GradeLevel)
+class GradeLevelAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "ordinal")
 
 
 @admin.register(SchoolClass)
 class SchoolClassAdmin(admin.ModelAdmin):
-    list_display = ("title", "organization", "academic_year", "homeroom_teacher", "capacity", "is_active")
-    list_filter = ("is_active", "grade")
+    list_display = ("__str__", "organization", "year", "homeroom_teacher", "is_active")
     search_fields = ("section", "organization__name")
-    

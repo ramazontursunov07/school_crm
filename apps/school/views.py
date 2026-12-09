@@ -9,63 +9,103 @@ from apps.organizations import roles
 from apps.organizations.models import Organization
 from apps.organizations.permissions import OrganizationScopedMixin
 
-from . import services
-from .models import AcademicYear, SchoolClass, Term
-from .serializers import AcademicYearSerializer, SchoolClassSerializer, TermSerializer
+from . import presets, services
+from .models import AcademicYear, GradeLevel, SchoolClass, Term
+from .serializers import (
+    ClassSerializer,
+    LevelSerializer,
+    PresetsResponseSerializer,
+    SettingsSerializer,
+    TermSerializer,
+    YearSerializer,
+)
 
 
 class SchoolMixin(OrganizationScopedMixin):
-    """Maktab bo'limi faqat xususiy maktab tashkilotlari uchun."""
+    """Maktab CRM'i faqat xususiy maktablar uchun (o'quv markazlari uchun `apps.crm`)."""
 
     def check_permissions(self, request):
         super().check_permissions(request)
         if self.organization.type != Organization.Type.PRIVATE_SCHOOL:
             raise PermissionDenied("Bu bo'lim faqat xususiy maktablar uchun.", code="not_private_school")
 
-    def years(self):
-        return AcademicYear.objects.filter(organization=self.organization)
+
+# --- Sozlamalar ---------------------------------------------------------------------
+
+
+class SettingsView(SchoolMixin, APIView):
+    http_method_names = ["get", "patch", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_SETTINGS}
+
+    @extend_schema(responses=SettingsSerializer)
+    def get(self, request, org_id):
+        return Response(SettingsSerializer(services.get_settings(self.organization)).data)
+
+    @extend_schema(request=SettingsSerializer, responses=SettingsSerializer)
+    def patch(self, request, org_id):
+        ser = SettingsSerializer(services.get_settings(self.organization), data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        data = dict(ser.validated_data)
+        apply_preset = data.pop("apply_preset", False)
+        obj = services.update_settings(organization=self.organization, user=request.user, data=data,
+                                       apply_preset=apply_preset, request=request)
+        return Response(SettingsSerializer(obj).data)
+
+
+class PresetsView(SchoolMixin, APIView):
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW}
+
+    @extend_schema(responses=PresetsResponseSerializer)
+    def get(self, request, org_id):
+        countries = [dict(country=code, **p) for code, p in presets.PRESETS.items()]
+        scales = [dict(code=code, **s) for code, s in presets.SCALES.items()]
+        return Response(PresetsResponseSerializer({"countries": countries, "scales": scales}).data)
+
+
+# --- O'quv yili va davrlar ---------------------------------------------------------------
 
 
 class YearListCreateView(SchoolMixin, generics.ListCreateAPIView):
-    serializer_class = AcademicYearSerializer
+    serializer_class = YearSerializer
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
-    pagination_class = None
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return AcademicYear.objects.none()
-        return self.years().prefetch_related("terms")
+        return AcademicYear.objects.filter(organization=self.organization)
 
     def perform_create(self, serializer):
-        serializer.instance = services.create_year(
-            organization=self.organization, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+        serializer.instance = services.create_year(organization=self.organization, user=self.request.user,
+                                                   data=dict(serializer.validated_data), request=self.request)
 
 
-class YearDetailView(SchoolMixin, generics.RetrieveUpdateAPIView):
-    serializer_class = AcademicYearSerializer
-    http_method_names = ["get", "patch", "head", "options"]
-    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE}
+class YearDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = YearSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return AcademicYear.objects.none()
-        return self.years().prefetch_related("terms")
+        return AcademicYear.objects.filter(organization=self.organization)
 
     def perform_update(self, serializer):
-        serializer.instance = services.update_year(
-            year=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+        services.update_year(year=serializer.instance, user=self.request.user,
+                             data=dict(serializer.validated_data), request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(YearSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+    def perform_destroy(self, instance):
+        services.delete_year(year=instance, user=self.request.user, request=self.request)
 
 
-class YearMakeCurrentView(SchoolMixin, APIView):
+class YearSetCurrentView(SchoolMixin, APIView):
+    http_method_names = ["post", "options"]
     permission_map = {"POST": roles.SCHOOL_MANAGE}
 
-    @extend_schema(request=None, responses=AcademicYearSerializer)
+    @extend_schema(request=None, responses=YearSerializer)
     def post(self, request, org_id, pk):
-        year = get_object_or_404(self.years(), pk=pk)
-        year = services.make_current(year=year, user=request.user, request=request)
-        return Response(AcademicYearSerializer(year).data)
+        year = get_object_or_404(AcademicYear.objects.filter(organization=self.organization), pk=pk)
+        return Response(YearSerializer(services.set_current_year(year=year, user=request.user, request=request)).data)
 
 
 class TermListCreateView(SchoolMixin, generics.ListCreateAPIView):
@@ -73,81 +113,128 @@ class TermListCreateView(SchoolMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
     pagination_class = None
 
-    def get_year(self):
-        return get_object_or_404(self.years(), pk=self.kwargs["pk"])
+    def year(self):
+        return get_object_or_404(AcademicYear.objects.filter(organization=self.organization), pk=self.kwargs["pk"])
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return Term.objects.none()
-        return self.get_year().terms.all()
+        return Term.objects.filter(year=self.year())
 
     def perform_create(self, serializer):
-        serializer.instance = services.create_term(
-            year=self.get_year(), user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+        serializer.instance = services.create_term(year=self.year(), user=self.request.user,
+                                                   data=dict(serializer.validated_data), request=self.request)
 
 
-class TermDetailView(SchoolMixin, generics.RetrieveUpdateAPIView):
+class TermGenerateView(SchoolMixin, APIView):
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.SCHOOL_MANAGE}
+
+    @extend_schema(request=None, responses={201: TermSerializer(many=True)})
+    def post(self, request, org_id, pk):
+        year = get_object_or_404(AcademicYear.objects.filter(organization=self.organization), pk=pk)
+        terms = services.generate_terms(year=year, user=request.user, request=request)
+        return Response(TermSerializer(terms, many=True).data, status=status.HTTP_201_CREATED)
+
+
+class TermDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
     serializer_class = TermSerializer
-    http_method_names = ["get", "patch", "head", "options"]
-    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE}
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return Term.objects.none()
-        return Term.objects.filter(academic_year__organization=self.organization).select_related("academic_year")
+        return Term.objects.filter(year__organization=self.organization).select_related("year")
 
     def perform_update(self, serializer):
-        serializer.instance = services.update_term(
-            term=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+        services.update_term(term=serializer.instance, user=self.request.user,
+                             data=dict(serializer.validated_data), request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(TermSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+    def perform_destroy(self, instance):
+        services.delete_term(term=instance, user=self.request.user, request=self.request)
+
+
+# --- Sinf darajalari va sinflar ------------------------------------------------------------
+
+
+class LevelListCreateView(SchoolMixin, generics.ListCreateAPIView):
+    serializer_class = LevelSerializer
+    permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
+    pagination_class = None
+
+    def get_queryset(self):
+        return GradeLevel.objects.filter(organization=self.organization)
+
+    def perform_create(self, serializer):
+        serializer.instance = services.create_level(organization=self.organization, user=self.request.user,
+                                                    data=dict(serializer.validated_data), request=self.request)
+
+
+class LevelDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = LevelSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
+
+    def get_queryset(self):
+        return GradeLevel.objects.filter(organization=self.organization)
+
+    def perform_update(self, serializer):
+        services.update_level(level=serializer.instance, user=self.request.user,
+                              data=dict(serializer.validated_data), request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(LevelSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+    def perform_destroy(self, instance):
+        services.delete_level(level=instance, user=self.request.user, request=self.request)
 
 
 class ClassListCreateView(SchoolMixin, generics.ListCreateAPIView):
-    serializer_class = SchoolClassSerializer
+    serializer_class = ClassSerializer
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
 
-    @extend_schema(parameters=[
-        OpenApiParameter("year", int, description="O'quv yili ID (standart: joriy yil)"),
-        OpenApiParameter("grade", int), OpenApiParameter("active", bool)])
-    def get(self, request, *args, **kwargs):
-        return super().get(request, *args, **kwargs)
-
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return SchoolClass.objects.none()
         qs = SchoolClass.objects.filter(organization=self.organization).select_related(
-            "academic_year", "homeroom_teacher")
+            "level", "year", "homeroom_teacher")
         p = self.request.query_params
-        if p.get("year", "").isdigit():
-            qs = qs.filter(academic_year_id=int(p["year"]))
-        elif p.get("year") != "all":
-            qs = qs.filter(academic_year__is_current=True)
-        if p.get("grade", "").isdigit():
-            qs = qs.filter(grade=int(p["grade"]))
+        for name in ("year", "level", "branch"):
+            if p.get(name, "").isdigit():
+                qs = qs.filter(**{f"{name}_id": int(p[name])})
+        if p.get("current") in ("1", "true"):
+            qs = qs.filter(year__is_current=True)
         if p.get("active") in ("1", "true"):
             qs = qs.filter(is_active=True)
         return qs
 
+    @extend_schema(parameters=[OpenApiParameter("year", int), OpenApiParameter("level", int),
+                               OpenApiParameter("branch", int), OpenApiParameter("current", bool),
+                               OpenApiParameter("active", bool)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
     def perform_create(self, serializer):
-        serializer.instance = services.create_class(
-            organization=self.organization, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+        serializer.instance = services.create_class(organization=self.organization, user=self.request.user,
+                                                    data=dict(serializer.validated_data), request=self.request)
 
 
-class ClassDetailView(SchoolMixin, generics.RetrieveUpdateAPIView):
-    serializer_class = SchoolClassSerializer
-    http_method_names = ["get", "patch", "head", "options"]
-    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE}
+class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ClassSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        if getattr(self, "swagger_fake_view", False):
-            return SchoolClass.objects.none()
         return SchoolClass.objects.filter(organization=self.organization).select_related(
-            "academic_year", "homeroom_teacher")
+            "level", "year", "homeroom_teacher")
 
     def perform_update(self, serializer):
-        serializer.instance = services.update_class(
-            school_class=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
-        
+        services.update_class(school_class=serializer.instance, user=self.request.user,
+                              data=dict(serializer.validated_data), request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(ClassSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+    def perform_destroy(self, instance):
+        services.delete_class(school_class=instance, user=self.request.user, request=self.request)

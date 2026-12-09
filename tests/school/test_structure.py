@@ -1,313 +1,380 @@
 import threading
-from datetime import date
+from datetime import date, timedelta
 
-from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TransactionTestCase
 from django.urls import reverse
 
 from apps.audit.models import AuditLog
-from apps.organizations.models import Branch, Organization
+from apps.billing.models import Subscription
+from apps.organizations.models import Branch, Membership, Organization
 from apps.organizations.roles import Role
 from apps.school import services
-from apps.school.models import AcademicYear
+from apps.school.models import AcademicYear, SchoolClass, Term
 from tests.organizations.helpers import TenantTestCase
 
 
-class SchoolBase(TenantTestCase):
+class Base(TenantTestCase):
     def setUp(self):
         self.owner = self.make_user("owner")
-        self.org = self.make_org("Nur Maktab", owner=self.owner)
-        Organization.objects.filter(pk=self.org.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        self.org.refresh_from_db()
-        self.branch = Branch.objects.filter(organization=self.org).first()
+        self.org = self.make_school("Nur Maktab", self.owner)
         self.login(self.owner)
+
+    def make_school(self, name, owner):
+        org = self.make_org(name, owner=owner)
+        Organization.objects.filter(pk=org.pk).update(type="private_school")
+        org.refresh_from_db()
+        return org
 
     def url(self, name, *args, org=None):
         return reverse(name, args=[(org or self.org).pk, *args])
 
-    def year(self, name="2026-2027", start="2026-09-01", end="2027-05-31", **extra):
-        r = self.client.post(self.url("school-year-list"), {"name": name, "starts_on": start, "ends_on": end, **extra})
-        self.assertEqual(r.status_code, 201, r.content)
+    def year(self, name="2026-2027", start="2026-09-01", end="2027-05-31", expect=201):
+        r = self.client.post(self.url("school-year-list"), {"name": name, "start_date": start, "end_date": end})
+        self.assertEqual(r.status_code, expect, r.content)
         return r.json()
 
-    def term(self, year_id, number=1, start="2026-09-01", end="2026-10-31"):
-        return self.client.post(
-            self.url("school-term-list", year_id),
-            {"number": number, "name": f"{number}-chorak", "starts_on": start, "ends_on": end},
-        )
+    def level(self, name="5-sinf", ordinal=5, expect=201):
+        r = self.client.post(self.url("school-level-list"), {"name": name, "ordinal": ordinal})
+        self.assertEqual(r.status_code, expect, r.content)
+        return r.json()
 
-    def klass(self, year_id, grade=5, section="A", **extra):
-        return self.client.post(
-            self.url("school-class-list"),
-            {"academic_year": year_id, "grade": grade, "section": section, **extra},
-        )
+    def klass(self, year, level, section="A", expect=201, **extra):
+        data = {"year": year["id"], "level": level["id"], "section": section}
+        data.update(extra)
+        r = self.client.post(self.url("school-class-list"), data)
+        self.assertEqual(r.status_code, expect, r.content)
+        return r.json()
 
-
-class AccessTests(SchoolBase):
-    def test_learning_center_is_rejected(self):
-        Organization.objects.filter(pk=self.org.pk).update(type=Organization.Type.LEARNING_CENTER)
-        r = self.client.get(self.url("school-year-list"))
-        self.assertEqual(r.status_code, 403)
-        self.assertEqual(self.error_code(r), "not_private_school")
-
-    def test_roles(self):
-        self.year()
-        cases = ((Role.DIRECTOR, True), (Role.ADMIN, True), (Role.ACCOUNTANT, False), (Role.TEACHER, False))
-        for index, (role, can_write) in enumerate(cases):
-            user = self.make_user(role.value)
-            self.join(user, self.org, role)
-            self.login(user)
-            self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 200, role)
-            start = 2030 + index * 2  # yillar kesishmasin
-            r = self.client.post(self.url("school-year-list"), {"name": f"Y-{role.value}", "starts_on": f"{start}-09-01", "ends_on": f"{start + 1}-05-31"})
-            self.assertEqual(r.status_code, 201 if can_write else 403, (role, r.content))
-
-    def test_other_organization_is_hidden(self):
-        outsider = self.make_user("outsider")
-        other = self.make_org("Boshqa maktab", owner=outsider)
-        Organization.objects.filter(pk=other.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        self.login(outsider)
-        self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 404)
-
-    def test_expired_subscription_blocks_writes_only(self):
-        from datetime import timedelta
-        from django.utils import timezone
-        from apps.billing.models import Subscription
-
-        now = timezone.now()
-        Subscription.objects.filter(organization=self.org).update(
-            trial_started_at=now - timedelta(days=30), trial_ends_at=now - timedelta(days=1))
-        self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 200)
-        r = self.client.post(self.url("school-year-list"), {"name": "X", "starts_on": "2026-09-01", "ends_on": "2027-05-31"})
-        self.assertEqual(r.status_code, 403)
-        self.assertEqual(self.error_code(r), "subscription_inactive")
+    def as_role(self, name, role):
+        u = self.make_user(name)
+        self.join(u, self.org, role)
+        self.login(u)
+        return u
 
 
-class YearTests(SchoolBase):
-    def test_first_year_becomes_current_and_is_audited(self):
-        d = self.year()
-        self.assertTrue(d["is_current"])
-        self.assertFalse(self.year("2027-2028", "2027-09-01", "2028-05-31")["is_current"])
-        self.assertTrue(AuditLog.objects.filter(action="school.year_created").exists())
+class SettingsTests(Base):
+    def test_defaults_presets_and_update(self):
+        d = self.client.get(self.url("school-settings")).json()
+        self.assertEqual((d["country"], d["grading_scale"], d["period_type"], d["currency"]),
+                         ("uz", "five_point", "quarter", "UZS"))
+        self.assertEqual(d["grading_scale_info"]["max"], 5)
+        r = self.client.patch(self.url("school-settings"), {"country": "us", "apply_preset": True})
+        d = r.json()
+        self.assertEqual((d["grading_scale"], d["period_type"], d["currency"], d["lesson_minutes"]),
+                         ("letter_us", "semester", "USD", 50))
+        self.assertEqual(d["grading_scale_info"]["kind"], "letter")
+        self.assertTrue(AuditLog.objects.filter(action="school_settings.updated").exists())
+
+    def test_explicit_values_beat_preset(self):
+        d = self.client.patch(self.url("school-settings"),
+                              {"country": "ru", "apply_preset": True, "lesson_minutes": 40}).json()
+        self.assertEqual((d["country"], d["lesson_minutes"], d["school_week_days"]), ("ru", 40, 5))
+
+    def test_scale_change_resets_pass_score_and_validates(self):
+        d = self.client.patch(self.url("school-settings"), {"grading_scale": "hundred_point"}).json()
+        self.assertEqual((d["grading_scale"], d["pass_score"]), ("hundred_point", "56.00"))
+        r = self.client.patch(self.url("school-settings"), {"grading_scale": "five_point", "pass_score": "7"})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.patch(self.url("school-settings"), {"pass_score": "150"})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.patch(self.url("school-settings"), {"grading_scale": "letter_us", "pass_score": "5"})
+        self.assertEqual(r.status_code, 400)
 
     def test_validation(self):
-        bad = [
-            {"name": "A", "starts_on": "2026-09-01", "ends_on": "2027-05-31"},  # nom qisqa
-            {"name": "2026-2027", "starts_on": "2026-09-01", "ends_on": "2026-09-01"},
-            {"name": "2026-2027", "starts_on": "2026-09-01", "ends_on": "2026-09-10"},  # juda qisqa
-            {"name": "2026-2027", "starts_on": "2026-09-01", "ends_on": "2029-09-01"},  # juda uzun
-            {"name": "2026-2027", "starts_on": "2027-09-01", "ends_on": "2026-09-01"},
-        ]
-        for data in bad:
-            self.assertEqual(self.client.post(self.url("school-year-list"), data).status_code, 400, data)
+        for bad in ({"grading_scale": "zzz"}, {"period_type": "zzz"}, {"school_week_days": 4}, {"school_week_days": 8},
+                    {"lesson_minutes": 5}, {"currency": "SO'M"}, {"country": "xx", "apply_preset": True}):
+            self.assertEqual(self.client.patch(self.url("school-settings"), bad).status_code, 400, bad)
+        self.assertEqual(self.client.patch(self.url("school-settings"), {"currency": "eur"}).json()["currency"], "EUR")
 
-    def test_name_unique_case_insensitive_and_overlap(self):
-        self.year("Yil-1")
-        r = self.client.post(self.url("school-year-list"), {"name": "YIL-1", "starts_on": "2030-09-01", "ends_on": "2031-05-31"})
-        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_exists"))
-        r = self.client.post(self.url("school-year-list"), {"name": "Yil-2", "starts_on": "2027-05-01", "ends_on": "2028-05-31"})
-        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_overlap"))
-        # chegarada tegib turish kesishish emas (oldingi yil tugagan kun = keyingisi boshlangan kun)
-        r = self.client.post(self.url("school-year-list"), {"name": "Yil-3", "starts_on": "2027-05-31", "ends_on": "2028-05-31"})
-        self.assertEqual(r.status_code, 201, r.content)
+    def test_presets_endpoint(self):
+        d = self.client.get(self.url("school-presets")).json()
+        self.assertEqual({c["country"] for c in d["countries"]}, {"uz", "ru", "kz", "tj", "us", "uk", "other"})
+        self.assertEqual({s["code"] for s in d["scales"]}, {"five_point", "ten_point", "hundred_point", "letter_us"})
 
-    def test_same_name_in_other_organization_is_fine(self):
+    def test_only_owner_and_director_change_settings(self):
+        self.as_role("adm", Role.ADMIN)
+        self.assertEqual(self.client.get(self.url("school-settings")).status_code, 200)
+        self.assertEqual(self.client.patch(self.url("school-settings"), {"lesson_minutes": 40}).status_code, 403)
+        self.as_role("dir", Role.DIRECTOR)
+        self.assertEqual(self.client.patch(self.url("school-settings"), {"lesson_minutes": 40}).status_code, 200)
+
+
+class YearTests(Base):
+    def test_create_first_is_current_and_validation(self):
+        a = self.year()
+        b = self.year("2027-2028", "2027-09-01", "2028-05-31")
+        self.assertEqual((a["is_current"], b["is_current"]), (True, False))
+        self.assertTrue(AuditLog.objects.filter(action="academic_year.created").exists())
+        for bad in ({"end_date": "2026-09-01"}, {"end_date": "2026-08-01"}, {"end_date": "2028-12-31"},
+                    {"name": " "}, {"start_date": "bad"}):
+            data = {"name": "Y", "start_date": "2030-09-01", "end_date": "2031-05-31", **bad}
+            self.assertEqual(self.client.post(self.url("school-year-list"), data).status_code, 400, bad)
+
+    def test_overlap_and_duplicate_name(self):
         self.year()
-        other_owner = self.make_user("o2")
-        other = self.make_org("Boshqa", owner=other_owner)
-        Organization.objects.filter(pk=other.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        self.login(other_owner)
-        r = self.client.post(self.url("school-year-list", org=other), {"name": "2026-2027", "starts_on": "2026-09-01", "ends_on": "2027-05-31"})
-        self.assertEqual(r.status_code, 201, r.content)
+        r = self.client.post(self.url("school-year-list"), {"name": "Boshqa", "start_date": "2027-05-01", "end_date": "2027-12-31"})
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_overlap"))
+        r = self.client.post(self.url("school-year-list"), {"name": "2026-2027", "start_date": "2028-09-01", "end_date": "2029-05-31"})
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_exists"))
+        self.year("2027-2028", "2027-06-01", "2028-05-31")  # chegaradan keyin: mumkin
 
-    def test_make_current_switches_exactly_one(self):
+    def test_set_current_switches_exactly_one(self):
         a = self.year()
         b = self.year("2027-2028", "2027-09-01", "2028-05-31")
         r = self.client.post(self.url("school-year-current", b["id"]))
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["is_current"], True)
         self.assertEqual(list(AcademicYear.objects.filter(is_current=True).values_list("pk", flat=True)), [b["id"]])
-        self.assertEqual(self.client.post(self.url("school-year-current", b["id"])).status_code, 200)  # takror zararsiz
-        self.assertEqual(AcademicYear.objects.filter(is_current=True).count(), 1)
-        self.assertEqual(self.client.post(self.url("school-year-current", 9999)).status_code, 404)
-        self.assertNotEqual(a["id"], b["id"])
+        self.assertFalse(AcademicYear.objects.get(pk=a["id"]).is_current)
 
-    def test_is_current_cannot_be_set_directly(self):
+    def test_update_checks_terms_and_dates(self):
         a = self.year()
-        b = self.year("2027-2028", "2027-09-01", "2028-05-31")
-        self.client.patch(self.url("school-year-detail", b["id"]), {"is_current": True})
-        self.assertFalse(AcademicYear.objects.get(pk=b["id"]).is_current)
-        self.assertTrue(AcademicYear.objects.get(pk=a["id"]).is_current)
-
-    def test_update_dates_keeps_terms_inside(self):
-        y = self.year()
-        self.assertEqual(self.term(y["id"]).status_code, 201)
-        r = self.client.patch(self.url("school-year-detail", y["id"]), {"starts_on": "2026-10-15"})
+        self.client.post(self.url("school-term-generate", a["id"]))
+        u = self.url("school-year-detail", a["id"])
+        r = self.client.patch(u, {"end_date": "2027-03-01"})
         self.assertEqual((r.status_code, self.error_code(r)), (409, "terms_outside_year"))
-        self.assertEqual(self.client.patch(self.url("school-year-detail", y["id"]), {"ends_on": "2027-06-15"}).status_code, 200)
+        self.assertEqual(self.client.patch(u, {"name": "Yangi nom"}).json()["name"], "Yangi nom")
+        self.assertEqual(self.client.patch(u, {"end_date": "2027-06-30"}).status_code, 200)
+        self.assertEqual(self.client.patch(u, {"end_date": "2026-01-01"}).status_code, 400)
 
-    def test_update_cannot_overlap_other_year(self):
+    def test_delete_rules(self):
         a = self.year()
+        lvl = self.level()
+        self.klass(a, lvl)
+        r = self.client.delete(self.url("school-year-detail", a["id"]))
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_has_classes"))
         b = self.year("2027-2028", "2027-09-01", "2028-05-31")
-        r = self.client.patch(self.url("school-year-detail", b["id"]), {"starts_on": "2027-05-15"})
-        self.assertEqual((r.status_code, self.error_code(r)), (409, "year_overlap"))
-        self.assertNotEqual(a["id"], b["id"])
+        self.client.post(self.url("school-term-generate", b["id"]))
+        self.assertEqual(self.client.delete(self.url("school-year-detail", b["id"])).status_code, 204)
+        self.assertEqual(Term.objects.count(), 0)
 
-    def test_years_are_not_deletable(self):
-        y = self.year()
-        self.assertEqual(self.client.delete(self.url("school-year-detail", y["id"])).status_code, 405)
+    def test_list_and_isolation(self):
+        a = self.year()
+        other_owner = self.make_user("o2")
+        other = self.make_school("Boshqa maktab", other_owner)
+        self.login(other_owner)
+        self.assertEqual(self.client.get(self.url("school-year-list", org=other)).json()["count"], 0)
+        self.assertEqual(self.client.get(self.url("school-year-detail", a["id"], org=other)).status_code, 404)
+        self.assertEqual(self.client.post(self.url("school-year-current", a["id"], org=other)).status_code, 404)
+        self.assertEqual(self.client.delete(self.url("school-year-detail", a["id"], org=other)).status_code, 404)
 
 
-class TermTests(SchoolBase):
-    def test_create_list_and_update(self):
-        y = self.year()
-        self.assertEqual(self.term(y["id"], 1, "2026-09-01", "2026-10-31").status_code, 201)
-        self.assertEqual(self.term(y["id"], 2, "2026-11-10", "2026-12-28").status_code, 201)
-        data = self.client.get(self.url("school-term-list", y["id"])).json()
-        self.assertEqual([t["number"] for t in data], [1, 2])
-        detail = self.client.get(self.url("school-year-detail", y["id"])).json()
-        self.assertEqual(len(detail["terms"]), 2)
-        t1 = data[0]["id"]
-        r = self.client.patch(self.url("school-term-detail", t1), {"name": "Birinchi chorak", "ends_on": "2026-11-01"})
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertTrue(AuditLog.objects.filter(action="school.term_updated").exists())
+class TermTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.y = self.year()
 
-    def test_rules(self):
-        y = self.year()
-        self.term(y["id"], 1, "2026-09-01", "2026-10-31")
-        r = self.term(y["id"], 1, "2026-11-10", "2026-12-28")  # raqam band
-        self.assertEqual((r.status_code, self.error_code(r)), (409, "term_exists"))
-        r = self.term(y["id"], 2, "2026-10-20", "2026-12-28")  # kesishadi
+    def terms(self):
+        return self.client.get(self.url("school-term-list", self.y["id"])).json()
+
+    def test_generate_by_period_type_covers_year_without_gaps(self):
+        r = self.client.post(self.url("school-term-generate", self.y["id"]))
+        self.assertEqual(r.status_code, 201)
+        t = r.json()
+        self.assertEqual([x["name"] for x in t], ["1-chorak", "2-chorak", "3-chorak", "4-chorak"])
+        self.assertEqual((t[0]["start_date"], t[-1]["end_date"]), ("2026-09-01", "2027-05-31"))
+        for prev, nxt in zip(t, t[1:]):
+            self.assertEqual(date.fromisoformat(prev["end_date"]) + timedelta(days=1), date.fromisoformat(nxt["start_date"]))
+        r = self.client.post(self.url("school-term-generate", self.y["id"]))
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "terms_exist"))
+
+    def test_generate_follows_settings(self):
+        self.client.patch(self.url("school-settings"), {"period_type": "semester"})
+        t = self.client.post(self.url("school-term-generate", self.y["id"])).json()
+        self.assertEqual([x["name"] for x in t], ["1-semestr", "2-semestr"])
+        z = self.year("2027-2028", "2027-09-01", "2028-05-31")
+        self.client.patch(self.url("school-settings"), {"period_type": "trimester"})
+        self.assertEqual(len(self.client.post(self.url("school-term-generate", z["id"])).json()), 3)
+
+    def test_manual_create_validation_overlap_and_number(self):
+        u = self.url("school-term-list", self.y["id"])
+        ok = self.client.post(u, {"number": 1, "name": "1-chorak", "start_date": "2026-09-01", "end_date": "2026-11-01"})
+        self.assertEqual(ok.status_code, 201, ok.content)
+        r = self.client.post(u, {"number": 1, "name": "x", "start_date": "2026-11-10", "end_date": "2026-12-10"})
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "term_number_exists"))
+        r = self.client.post(u, {"number": 2, "name": "x", "start_date": "2026-10-20", "end_date": "2026-12-10"})
         self.assertEqual((r.status_code, self.error_code(r)), (409, "term_overlap"))
-        r = self.term(y["id"], 2, "2026-11-05", "2026-11-01")  # tugash < boshlanish
-        self.assertEqual(r.status_code, 400)
-        r = self.term(y["id"], 2, "2026-08-01", "2026-12-28")  # yildan tashqarida
-        self.assertEqual(r.status_code, 400)
-        r = self.term(y["id"], 7, "2026-11-10", "2026-12-28")  # raqam 1..6
-        self.assertEqual(r.status_code, 400)
+        for bad in ({"start_date": "2026-08-01"}, {"end_date": "2027-07-01"}, {"number": 7}, {"number": 0},
+                    {"name": " "}, {"start_date": "2026-12-10", "end_date": "2026-12-01"}):
+            data = {"number": 3, "name": "T", "start_date": "2026-12-01", "end_date": "2026-12-20", **bad}
+            self.assertEqual(self.client.post(u, data).status_code, 400, bad)
+        self.assertEqual(self.client.post(u, {"number": 2, "name": "2", "start_date": "2026-11-02", "end_date": "2026-12-10"}).status_code, 201)
 
-    def test_number_follows_chronology(self):
-        y = self.year()
-        self.term(y["id"], 2, "2026-11-10", "2026-12-28")
-        r = self.term(y["id"], 1, "2026-12-01", "2027-01-20")  # 1-chorak 2-chorakdan keyin bo'lib qoldi
+    def test_update_and_delete(self):
+        self.client.post(self.url("school-term-generate", self.y["id"]))
+        first, second = self.terms()[:2]
+        u = self.url("school-term-detail", first["id"])
+        r = self.client.patch(u, {"end_date": second["end_date"]})
         self.assertEqual((r.status_code, self.error_code(r)), (409, "term_overlap"))
+        self.assertEqual(self.client.patch(u, {"name": "Kuz"}).json()["name"], "Kuz")
+        r = self.client.patch(u, {"number": 2})
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "term_number_exists"))
+        self.assertEqual(self.client.delete(u).status_code, 204)
+        self.assertEqual(len(self.terms()), 3)
+        self.assertEqual(self.client.get(self.url("school-term-detail", second["id"])).status_code, 200)
 
-    def test_number_cannot_change_and_other_org_hidden(self):
-        y = self.year()
-        t = self.term(y["id"]).json()
-        self.assertEqual(self.client.patch(self.url("school-term-detail", t["id"]), {"number": 2}).status_code, 400)
-        outsider = self.make_user("outsider")
-        other = self.make_org("Boshqa", owner=outsider)
-        Organization.objects.filter(pk=other.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        self.login(outsider)
+    def test_isolation(self):
+        self.client.post(self.url("school-term-generate", self.y["id"]))
+        t = self.terms()[0]
+        other_owner = self.make_user("o2")
+        other = self.make_school("Boshqa", other_owner)
+        self.login(other_owner)
         self.assertEqual(self.client.get(self.url("school-term-detail", t["id"], org=other)).status_code, 404)
-        self.assertEqual(self.client.get(self.url("school-term-list", y["id"], org=other)).status_code, 404)
+        self.assertEqual(self.client.get(self.url("school-term-list", self.y["id"], org=other)).status_code, 404)
+        self.assertEqual(self.client.post(self.url("school-term-generate", self.y["id"], org=other)).status_code, 404)
 
 
-class ClassTests(SchoolBase):
-    def test_create_title_and_filters(self):
-        y = self.year()
-        r = self.klass(y["id"], 5, "A")
-        self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(r.json()["title"], "5-A")
-        self.assertEqual(self.klass(y["id"], 0, "B").json()["title"], "Tayyorlov-B")
-        self.klass(y["id"], 6, "A")
-        url = self.url("school-class-list")
-        self.assertEqual(self.client.get(url).json()["count"], 3)  # standart: joriy yil
-        self.assertEqual(self.client.get(url, {"grade": 5}).json()["count"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="school.class_created").count(), 3)
+class LevelTests(Base):
+    def test_crud_and_uniqueness(self):
+        a = self.level("1-sinf", 1)
+        self.level("2-sinf", 2)
+        for name, ordinal in (("1-SINF", 9), ("9-sinf", 1)):
+            r = self.client.post(self.url("school-level-list"), {"name": name, "ordinal": ordinal})
+            self.assertEqual((r.status_code, self.error_code(r)), (409, "level_exists"), name)
+        for bad in ({"name": " ", "ordinal": 3}, {"name": "X", "ordinal": 99}, {"name": "X", "ordinal": -1}):
+            self.assertEqual(self.client.post(self.url("school-level-list"), bad).status_code, 400, bad)
+        self.assertEqual([x["name"] for x in self.client.get(self.url("school-level-list")).json()], ["1-sinf", "2-sinf"])
+        u = self.url("school-level-detail", a["id"])
+        self.assertEqual(self.client.patch(u, {"name": "Birinchi"}).json()["name"], "Birinchi")
+        r = self.client.patch(u, {"ordinal": 2})
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "level_exists"))
+        self.assertEqual(self.client.delete(u).status_code, 204)
 
-    def test_default_list_is_current_year_only(self):
-        a = self.year()
-        b = self.year("2027-2028", "2027-09-01", "2028-05-31")
-        self.klass(a["id"], 5, "A")
-        self.klass(b["id"], 5, "A")  # boshqa yilda bir xil sinf — mumkin
-        url = self.url("school-class-list")
-        self.assertEqual(self.client.get(url).json()["count"], 1)
-        self.assertEqual(self.client.get(url, {"year": b["id"]}).json()["count"], 1)
-        self.assertEqual(self.client.get(url, {"year": "all"}).json()["count"], 2)
+    def test_cannot_delete_level_with_classes(self):
+        lvl = self.level()
+        self.klass(self.year(), lvl)
+        r = self.client.delete(self.url("school-level-detail", lvl["id"]))
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "level_has_classes"))
 
-    def test_validation_and_uniqueness(self):
-        y = self.year()
-        self.assertEqual(self.klass(y["id"], 13, "A").status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, " ").status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A", capacity=0).status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A", capacity=101).status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A").status_code, 201)
-        r = self.klass(y["id"], 5, "a")
+
+class ClassTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.y = self.year()
+        self.l = self.level()
+
+    def test_create_and_naming(self):
+        t = self.make_user("t1")
+        self.join(t, self.org, Role.TEACHER)
+        branch = Branch.objects.filter(organization=self.org).first()
+        c = self.klass(self.y, self.l, "A", homeroom_teacher=t.pk, capacity=25, branch=branch.pk)
+        self.assertEqual((c["name"], c["capacity"], c["homeroom_teacher_name"], c["is_active"]), ("5-sinf A", 25, "t1", True))
+        self.assertTrue(AuditLog.objects.filter(action="school_class.created").exists())
+
+    def test_uniqueness_case_insensitive_and_validation(self):
+        self.klass(self.y, self.l, "A")
+        r = self.client.post(self.url("school-class-list"), {"year": self.y["id"], "level": self.l["id"], "section": "a"})
         self.assertEqual((r.status_code, self.error_code(r)), (409, "class_exists"))
+        self.klass(self.y, self.l, "B")
+        y2 = self.year("2027-2028", "2027-09-01", "2028-05-31")
+        self.klass(y2, self.l, "A")  # boshqa yil: mumkin
+        for bad in ({"section": " "}, {"capacity": 0}, {"capacity": 1000}, {"year": 999999}, {"level": 999999}):
+            data = {"year": self.y["id"], "level": self.l["id"], "section": "Z", **bad}
+            self.assertEqual(self.client.post(self.url("school-class-list"), data).status_code, 400, bad)
 
     def test_references_must_belong_to_organization(self):
-        y = self.year()
-        outsider = self.make_user("outsider")
-        other = self.make_org("Boshqa", owner=outsider)
-        Organization.objects.filter(pk=other.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        foreign_year = AcademicYear.objects.create(organization=other, name="X", starts_on=date(2026, 9, 1), ends_on=date(2027, 5, 31))
-        foreign_branch = Branch.objects.filter(organization=other).first()
-        self.assertEqual(self.klass(foreign_year.pk, 5, "A").status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A", branch=foreign_branch.pk).status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A", homeroom_teacher=outsider.pk).status_code, 400)
-        self.assertEqual(self.klass(y["id"], 5, "A", branch=self.branch.pk, homeroom_teacher=self.owner.pk).status_code, 201)
+        other_owner = self.make_user("o2")
+        other = self.make_school("Boshqa", other_owner)
+        self.login(other_owner)
+        oy = self.client.post(self.url("school-year-list", org=other),
+                              {"name": "Y", "start_date": "2026-09-01", "end_date": "2027-05-31"}).json()
+        ol = self.client.post(self.url("school-level-list", org=other), {"name": "L", "ordinal": 1}).json()
+        self.login(self.owner)
+        base = {"year": self.y["id"], "level": self.l["id"], "section": "Q"}
+        for bad in ({"year": oy["id"]}, {"level": ol["id"]},
+                    {"branch": Branch.objects.filter(organization=other).first().pk},
+                    {"homeroom_teacher": other_owner.pk}, {"homeroom_teacher": self.make_user("stranger").pk}):
+            self.assertEqual(self.client.post(self.url("school-class-list"), {**base, **bad}).status_code, 400, bad)
 
-    def test_homeroom_teacher_leads_one_class_per_year(self):
-        y = self.year()
-        teacher = self.make_user("ustoz")
-        self.join(teacher, self.org, Role.TEACHER)
-        a = self.klass(y["id"], 5, "A", homeroom_teacher=teacher.pk)
-        self.assertEqual(a.status_code, 201, a.content)
-        r = self.klass(y["id"], 5, "B", homeroom_teacher=teacher.pk)
-        self.assertEqual((r.status_code, self.error_code(r)), (409, "homeroom_busy"))
-        # faolsizlantirilgach, sinf rahbarligi bo'shaydi
-        self.client.patch(self.url("school-class-detail", a.json()["id"]), {"is_active": False})
-        self.assertEqual(self.klass(y["id"], 5, "B", homeroom_teacher=teacher.pk).status_code, 201)
+    def test_update_delete_and_filters(self):
+        a = self.klass(self.y, self.l, "A")
+        l2 = self.level("6-sinf", 6)
+        self.klass(self.y, l2, "A")
+        u = self.url("school-class-detail", a["id"])
+        self.assertEqual(self.client.patch(u, {"capacity": 30, "is_active": False}).json()["capacity"], 30)
+        self.assertEqual(self.client.patch(u, {"section": "B", "level": l2["id"]}).status_code, 200)  # 6-sinf B: bo'sh
+        r = self.client.patch(u, {"section": "A"})  # 6-sinf A allaqachon bor
+        self.assertEqual((r.status_code, self.error_code(r)), (409, "class_exists"))
+        g = lambda **p: self.client.get(self.url("school-class-list"), p).json()["count"]  # noqa: E731
+        self.assertEqual((g(), g(level=l2["id"]), g(active=1), g(current=1)), (2, 2, 1, 2))
+        y2 = self.year("2027-2028", "2027-09-01", "2028-05-31")
+        self.klass(y2, self.l, "A")
+        self.assertEqual((g(year=y2["id"]), g(current=1)), (1, 2))
+        self.assertEqual(self.client.delete(u).status_code, 204)
 
-    def test_update_and_year_cannot_change(self):
-        a = self.year()
-        b = self.year("2027-2028", "2027-09-01", "2028-05-31")
-        c = self.klass(a["id"], 5, "A").json()
-        url = self.url("school-class-detail", c["id"])
-        r = self.client.patch(url, {"capacity": 25, "section": "B"})
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(r.json()["title"], "5-B")
-        self.assertEqual(self.client.patch(url, {"academic_year": b["id"]}).status_code, 400)
-        self.assertEqual(self.client.patch(url, {"academic_year": a["id"], "capacity": 20}).status_code, 200)
-        self.assertEqual(self.client.delete(url).status_code, 405)
-        self.assertTrue(AuditLog.objects.filter(action="school.class_updated").exists())
+    def test_roles(self):
+        c = self.klass(self.y, self.l)
+        self.as_role("tch", Role.TEACHER)
+        self.assertEqual(self.client.get(self.url("school-class-list")).status_code, 200)
+        self.assertEqual(self.client.post(self.url("school-class-list"), {"year": self.y["id"], "level": self.l["id"], "section": "Z"}).status_code, 403)
+        self.assertEqual(self.client.delete(self.url("school-class-detail", c["id"])).status_code, 403)
+        self.as_role("acc", Role.ACCOUNTANT)
+        self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 200)
+        self.assertEqual(self.client.post(self.url("school-year-list"), {"name": "Y", "start_date": "2030-09-01", "end_date": "2031-05-31"}).status_code, 403)
+        self.as_role("adm", Role.ADMIN)
+        self.assertEqual(self.client.post(self.url("school-class-list"), {"year": self.y["id"], "level": self.l["id"], "section": "Z"}).status_code, 201)
 
-    def test_other_organization_class_is_404(self):
-        y = self.year()
-        c = self.klass(y["id"], 5, "A").json()
-        outsider = self.make_user("outsider")
-        other = self.make_org("Boshqa", owner=outsider)
-        Organization.objects.filter(pk=other.pk).update(type=Organization.Type.PRIVATE_SCHOOL)
-        self.login(outsider)
-        self.assertEqual(self.client.get(self.url("school-class-detail", c["id"], org=other)).status_code, 404)
-        self.assertEqual(self.client.patch(self.url("school-class-detail", c["id"], org=other), {"capacity": 5}).status_code, 404)
+
+class AccessTests(Base):
+    def test_learning_center_blocked_and_subscription_rules(self):
+        self.year()
+        Subscription.objects.filter(organization=self.org).delete()
+        self.assertEqual(self.client.get(self.url("school-year-list")).status_code, 200)
+        r = self.client.post(self.url("school-year-list"), {"name": "Y", "start_date": "2030-09-01", "end_date": "2031-05-31"})
+        self.assertEqual((r.status_code, self.error_code(r)), (403, "subscription_inactive"))
+        Organization.objects.filter(pk=self.org.pk).update(type="learning_center")
+        r = self.client.get(self.url("school-year-list"))
+        self.assertEqual((r.status_code, self.error_code(r)), (403, "not_private_school"))
+
+    def test_crm_endpoints_blocked_for_school(self):
+        r = self.client.get(reverse("student-list", args=[self.org.pk]))
+        self.assertEqual((r.status_code, self.error_code(r)), (403, "not_learning_center"))
 
 
 class ConcurrencyTests(TransactionTestCase):
-    """Parallel so'rovlar o'quv yillarini kesishtirib yubora olmaydi."""
+    def setUp(self):
+        from django.contrib.auth import get_user_model
 
-    def test_overlapping_years_in_parallel(self):
-        user = get_user_model().objects.create_user(username="owner", password="Test-parol-12345")
-        org = Organization.objects.create(name="Nur Maktab", type=Organization.Type.PRIVATE_SCHOOL)
+        self.user = get_user_model().objects.create_user("u", password="x")
+        self.org = Organization.objects.create(name="O", type=Organization.Type.PRIVATE_SCHOOL)
+        Membership.objects.create(user=self.user, organization=self.org, role=Role.OWNER)
+
+    def run_parallel(self, fn, n=6):
         results = []
 
         def worker(i):
             try:
-                services.create_year(
-                    organization=org, user=user,
-                    data={"name": f"Y{i}", "starts_on": date(2026, 9, 1), "ends_on": date(2027, 5, 31)},
-                )
+                fn(i)
                 results.append("ok")
-            except services.SchoolConflict:
-                results.append("conflict")
+            except Exception as e:  # noqa: BLE001
+                results.append(type(e).__name__)
             finally:
                 connection.close()
 
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n)]
         [t.start() for t in threads]
         [t.join() for t in threads]
-        self.assertEqual(results.count("ok"), 1, results)
-        self.assertEqual(AcademicYear.objects.filter(organization=org).count(), 1)
-        self.assertEqual(AcademicYear.objects.filter(organization=org, is_current=True).count(), 1)
+        return results
+
+    def test_overlapping_years_cannot_be_created_in_parallel(self):
+        res = self.run_parallel(lambda i: services.create_year(
+            organization=self.org, user=self.user,
+            data={"name": f"Y{i}", "start_date": date(2026, 9, 1), "end_date": date(2027, 5, 31)}))
+        self.assertEqual(res.count("ok"), 1, res)
+        self.assertEqual(AcademicYear.objects.count(), 1)
+
+    def test_same_class_cannot_be_created_twice_in_parallel(self):
+        year = services.create_year(organization=self.org, user=self.user,
+                                    data={"name": "Y", "start_date": date(2026, 9, 1), "end_date": date(2027, 5, 31)})
+        level = services.create_level(organization=self.org, user=self.user, data={"name": "5", "ordinal": 5})
+        res = self.run_parallel(lambda i: services.create_class(
+            organization=self.org, user=self.user, data={"year": year, "level": level, "section": "A"}))
+        self.assertEqual(res.count("ok"), 1, res)
+        self.assertEqual(SchoolClass.objects.count(), 1)
+
+    def test_set_current_leaves_exactly_one_current_year(self):
+        years = [services.create_year(organization=self.org, user=self.user, data={
+            "name": f"Y{i}", "start_date": date(2020 + i, 9, 1), "end_date": date(2021 + i, 5, 31)}) for i in range(4)]
+        res = self.run_parallel(lambda i: services.set_current_year(year=years[i % 4], user=self.user), n=8)
+        self.assertEqual(res.count("ok"), 8, res)
+        self.assertEqual(AcademicYear.objects.filter(is_current=True).count(), 1)
