@@ -131,4 +131,31 @@ Test: `tests/organizations/test_limit_race.py`, `tests/crm/test_people.py::Concu
   to'lov oyga emas, (o'quvchi, guruh) ga bog'lanadi; chek/kvitansiya PDF, real Payme/Click orqali to'lov, filial bo'yicha rol
   cheklovi va valyuta tanlash yo'q; qarzdorlar ro'yxati xotirada hisoblanadi (minglab o'quvchigacha mos, kattasi uchun 9-bosqichda keshlanadi).
 - Testlar: jami 748 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 6-qadam: xodimlar (o'qituvchilar) ish haqi
+
+- **Sxema** (`salary/schemes/`): xodim, tur, sana (`effective_from`). Turlar: `fixed` (qat'iy oylik), `per_lesson` (bitta dars narxi),
+  `percent` (tushumdan foiz, 0–100). Tarix saqlanadi: oy uchun **oyning oxirgi kunida** amalda bo'lgan sxema olinadi
+  (oy o'rtasida boshlangan sxema butun oyga qo'llanadi). Xodim tashkilotning faol a'zosi bo'lishi shart.
+- **Hisoblash:** `fixed` — summa; `per_lesson` — oy ichidagi o'tgan (`held`) darslar × narx; `percent` — oy ichida xodim o'qituvchi
+  bo'lgan guruhlarga qabul qilingan amaldagi (bekor qilinmagan) o'quvchi to'lovlari × foiz (tiyingacha yaxlitlanadi).
+- **Oylik hisob-kitob** (`salary/sheets/`): `POST salary/sheets/generate/ {"month":"2026-11","user":ixtiyoriy}` — qoralama yaratadi
+  yoki yangilaydi (qayta chaqirish xavfsiz; tuzatish saqlanadi). Natija: `created/updated/skipped` (sabab: `no_scheme`,
+  `approved`, `negative_total`). Kelajak oyi uchun hisoblab bo'lmaydi. `PATCH` — mukofot (+) / ushlab qolish (−) va izoh (qoralamada;
+  jami manfiy bo'lolmaydi). `POST .../approve/` — faqat **oy tugagach** (`month_not_finished`); tasdiqlashdan oldin oxirgi marta
+  qayta hisoblanadi, keyin qotadi (`sheet_approved`).
+- **Avans va to'lovlar** (`salary/payments/`): `kind` = `advance`/`salary`, summa > 0, usul, sana (kelajakda emas). Har to'lov bilan
+  avtomatik **xarajat** (kategoriya `salary`) yoziladi, shu sabab moliyaviy xulosaga kiradi. `client_ref` bilan takroriy so'rovdan himoya
+  (parallel test bor). Bekor qilish (`.../void/`, sabab majburiy) bog'langan xarajatni ham bekor qiladi. Bunday xarajatni
+  `finance/expenses/` orqali o'zgartirib/bekor qilib bo'lmaydi (`managed_by_salary`).
+- **Qoldiq** (`salary/balances/`): hisoblangan (faqat tasdiqlangan) − to'langan (avans ham kiradi) = `owed` (manfiy bo'lsa — oldindan
+  berilgan), `draft` — hali tasdiqlanmagan qoralamalar yig'indisi.
+- **Xodimning o'zi** (`salary/my/`): faqat tasdiqlangan hisob-kitoblari, o'z to'lovlari va qoldig'i; qoralama ko'rinmaydi.
+- **Ruxsatlar:** egasi, direktor, hisobchi boshqaradi va hammasini ko'radi; administrator va o'qituvchiga boshqalarning maoshi yopiq.
+  Yozish CRM obunasini talab qiladi, o'qish doim ochiq.
+- Audit: `salary_scheme.*`, `salary_sheets.generated`, `salary_sheet.updated/approved`, `salary_payment.created/voided`.
+- **Cheklovlar:** dars va guruh hisobi guruhning **hozirgi** o'qituvchisiga qarab: o'qituvchi almashtirilsa, eski oylar qayta hisoblanganda
+  yangisiga yoziladi (tasdiqlangan oylarga ta'sir qilmaydi); soliq/ushlanmalar (daromad solig'i, pensiya) hisoblanmaydi; dars davomiyligi
+  yoki o'rinbosar o'qituvchi hisobga olinmaydi; ish haqi varaqasi PDF/kvitansiya yo'q.
+- Testlar: jami 778 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

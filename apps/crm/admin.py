@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     Assessment, Attendance, Course, Enrollment, Grade, Group, Guardian, Homework, HomeworkResult, Lead,
-    Lesson, Material, Room, ScheduleSlot, Student, TuitionPayment, Expense,
+    Lesson, Material, Room, ScheduleSlot, Student, TuitionPayment, Expense, SalaryScheme, SalarySheet, SalaryPayment,
 )
 
 
@@ -110,3 +110,21 @@ class ExpenseAdmin(admin.ModelAdmin):
     list_display = ("id", "organization", "category", "amount", "spent_at", "status")
     list_filter = ("status", "category")
     search_fields = ("description", "organization__name")
+
+
+@admin.register(SalaryScheme)
+class SalarySchemeAdmin(admin.ModelAdmin):
+    list_display = ("organization", "user", "kind", "amount", "percent", "effective_from")
+    list_filter = ("kind",)
+
+
+@admin.register(SalarySheet)
+class SalarySheetAdmin(admin.ModelAdmin):
+    list_display = ("organization", "user", "month", "total", "status")
+    list_filter = ("status",)
+
+
+@admin.register(SalaryPayment)
+class SalaryPaymentAdmin(admin.ModelAdmin):
+    list_display = ("organization", "user", "kind", "amount", "paid_at", "status")
+    list_filter = ("kind", "status")

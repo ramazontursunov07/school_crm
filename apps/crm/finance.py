@@ -24,6 +24,7 @@ from .models import (
     Enrollment,
     Expense,
     RecordStatus,
+    SalaryPayment,
     Student,
     TuitionPayment,
 )
@@ -186,6 +187,7 @@ def update_expense(*, expense, user, data, request=None):
     expense = Expense.objects.select_for_update().select_related("organization").get(pk=expense.pk)
     if expense.status == RecordStatus.VOIDED:
         raise CrmConflict("already_voided", "Bekor qilingan xarajatni o'zgartirib bo'lmaydi.")
+    _check_not_salary(expense)
     if "branch" in data:
         _check_branch(expense.organization, data["branch"])
     if "spent_at" in data and data["spent_at"] > timezone.localdate():
@@ -198,8 +200,14 @@ def update_expense(*, expense, user, data, request=None):
     return expense
 
 
+def _check_not_salary(expense):
+    if SalaryPayment.objects.filter(expense=expense).exists():
+        raise CrmConflict("managed_by_salary", "Bu xarajat ish haqi to'lovidan hosil bo'lgan: uni ish haqi bo'limida o'zgartiring.")
+
+
 @transaction.atomic
 def void_expense(*, expense, user, reason, request=None):
+    _check_not_salary(expense)
     return _void(expense, user=user, reason=reason, action="expense.voided", request=request)
 
 

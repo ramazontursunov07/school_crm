@@ -573,3 +573,105 @@ class Expense(models.Model):
             models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
                                    name="expense_voided_has_time"),
         ]
+
+
+# --- O'qituvchi ish haqi (6-bosqich, 6-qadam) ----------------------------------
+
+
+class SalaryKind(models.TextChoices):
+    FIXED = "fixed", "Qat'iy oylik"
+    PER_LESSON = "per_lesson", "Dars soni bo'yicha"
+    PERCENT = "percent", "Tushumdan foiz"
+
+
+class SalaryScheme(models.Model):
+    """Xodimning ish haqi sxemasi. Tarix saqlanadi: oy uchun oyning oxirgi kunida amalda bo'lgan sxema olinadi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="salary_schemes")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=12, choices=SalaryKind.choices)
+    # qat'iy oylik summasi yoki bitta dars narxi
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    effective_from = models.DateField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_from", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "user", "effective_from"], name="one_salary_scheme_per_day"),
+            models.CheckConstraint(condition=Q(amount__gte=0), name="salary_scheme_amount_non_negative"),
+            models.CheckConstraint(condition=Q(percent__gte=0) & Q(percent__lte=100), name="salary_scheme_percent_range"),
+        ]
+
+
+class SheetStatus(models.TextChoices):
+    DRAFT = "draft", "Qoralama"
+    APPROVED = "approved", "Tasdiqlangan"
+
+
+class SalarySheet(models.Model):
+    """Xodimning oylik hisob-kitobi. Hisoblangan qiymatlar (sxema, darslar, tushum) shu yerda saqlanadi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="salary_sheets")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    month = models.DateField("oy (1-sana)")
+    kind = models.CharField(max_length=12, choices=SalaryKind.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    lessons_count = models.PositiveIntegerField(default=0)
+    income_base = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    calculated = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    # Mukofot (+) yoki jarima/ushlab qolish (−)
+    adjustment = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    adjustment_note = models.CharField(max_length=300, blank=True)
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    status = models.CharField(max_length=10, choices=SheetStatus.choices, default=SheetStatus.DRAFT)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-month", "user_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "user", "month"], name="one_salary_sheet_per_month"),
+            models.CheckConstraint(condition=Q(total__gte=0), name="salary_sheet_total_non_negative"),
+        ]
+
+
+class SalaryPaymentKind(models.TextChoices):
+    ADVANCE = "advance", "Avans"
+    SALARY = "salary", "Ish haqi"
+
+
+class SalaryPayment(models.Model):
+    """Xodimga berilgan avans yoki ish haqi. Yaratilganda xarajat (`Expense`, ish haqi) ham yoziladi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="salary_payments")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=10, choices=SalaryPaymentKind.choices, default=SalaryPaymentKind.SALARY)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=10, choices=PayMethod.choices, default=PayMethod.CASH)
+    paid_at = models.DateField()
+    note = models.CharField(max_length=300, blank=True)
+    client_ref = models.CharField(max_length=64, blank=True)
+    expense = models.OneToOneField(Expense, on_delete=models.PROTECT, related_name="salary_payment")
+    status = models.CharField(max_length=10, choices=RecordStatus.choices, default=RecordStatus.VALID)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    void_reason = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-paid_at", "-id"]
+        indexes = [models.Index(fields=["organization", "user"], name="salpay_org_user_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="salpay_amount_positive"),
+            models.UniqueConstraint(fields=["organization", "client_ref"], condition=~Q(client_ref=""),
+                                    name="salpay_unique_client_ref"),
+            models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
+                                   name="salpay_voided_has_time"),
+        ]

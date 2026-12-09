@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import academic_views as av
 from . import finance_views as fv
+from . import salary_views as slv
 from . import schedule_views as sv
 from . import views as v
 
@@ -56,4 +57,14 @@ urlpatterns = [
     path(O + "finance/debtors/", fv.DebtorsView.as_view(), name="fin-debtors"),
     path(O + "finance/summary/", fv.FinanceSummaryView.as_view(), name="fin-summary"),
     path(O + "students/<int:pk>/balance/", fv.StudentBalanceView.as_view(), name="student-balance"),
+    path(O + "salary/schemes/", slv.SchemeListCreateView.as_view(), name="salary-scheme-list"),
+    path(O + "salary/schemes/<int:pk>/", slv.SchemeDetailView.as_view(), name="salary-scheme-detail"),
+    path(O + "salary/sheets/", slv.SheetListView.as_view(), name="salary-sheet-list"),
+    path(O + "salary/sheets/generate/", slv.SheetGenerateView.as_view(), name="salary-sheet-generate"),
+    path(O + "salary/sheets/<int:pk>/", slv.SheetDetailView.as_view(), name="salary-sheet-detail"),
+    path(O + "salary/sheets/<int:pk>/approve/", slv.SheetApproveView.as_view(), name="salary-sheet-approve"),
+    path(O + "salary/payments/", slv.SalaryPaymentListCreateView.as_view(), name="salary-payment-list"),
+    path(O + "salary/payments/<int:pk>/void/", slv.SalaryPaymentVoidView.as_view(), name="salary-payment-void"),
+    path(O + "salary/balances/", slv.SalaryBalancesView.as_view(), name="salary-balances"),
+    path(O + "salary/my/", slv.MySalaryView.as_view(), name="salary-my"),
 ]
