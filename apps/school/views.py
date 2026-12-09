@@ -238,3 +238,4 @@ class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
 
     def perform_destroy(self, instance):
         services.delete_class(school_class=instance, user=self.request.user, request=self.request)
+        
