@@ -183,6 +183,10 @@ SPECTACULAR_SETTINGS = {
         "ReportReasonEnum": "apps.marketplace.models.ReportReason",
         "PromotionStatusEnum": "apps.marketplace.models.PromotionStatus",
         "PromotionInvoiceStatusEnum": "apps.marketplace.models.PromotionInvoice.Status",
+        "SchoolStudentStatusEnum": "apps.school.models.SchoolStudentStatus",
+        "SchoolEnrollmentStatusEnum": "apps.school.models.EnrollmentStatus",
+        "AdmissionStatusEnum": "apps.school.models.AdmissionStatus",
+        "GenderEnum": "apps.school.models.Gender",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"

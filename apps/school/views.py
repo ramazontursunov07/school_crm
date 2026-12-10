@@ -1,3 +1,4 @@
+from django.db.models import Count, Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
@@ -10,12 +11,19 @@ from apps.organizations.models import Organization
 from apps.organizations.permissions import OrganizationScopedMixin
 
 from . import presets, services
-from .models import AcademicYear, GradeLevel, SchoolClass, Term
+from .models import AcademicYear, CurriculumItem, GradeLevel, SchoolClass, Subject, TeachingAssignment, Term
 from .serializers import (
+    AssignmentSerializer,
+    AssignmentTeacherSerializer,
+    ClassPlanSerializer,
     ClassSerializer,
+    CurriculumItemSerializer,
+    CurriculumUpdateSerializer,
     LevelSerializer,
     PresetsResponseSerializer,
     SettingsSerializer,
+    SubjectSerializer,
+    TeacherLoadSerializer,
     TermSerializer,
     YearSerializer,
 )
@@ -197,7 +205,8 @@ class ClassListCreateView(SchoolMixin, generics.ListCreateAPIView):
 
     def get_queryset(self):
         qs = SchoolClass.objects.filter(organization=self.organization).select_related(
-            "level", "year", "homeroom_teacher")
+            "level", "year", "homeroom_teacher").annotate(
+            students_count=Count("enrollments", filter=Q(enrollments__status="active")))
         p = self.request.query_params
         for name in ("year", "level", "branch"):
             if p.get(name, "").isdigit():
@@ -226,7 +235,8 @@ class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         return SchoolClass.objects.filter(organization=self.organization).select_related(
-            "level", "year", "homeroom_teacher")
+            "level", "year", "homeroom_teacher").annotate(
+            students_count=Count("enrollments", filter=Q(enrollments__status="active")))
 
     def perform_update(self, serializer):
         services.update_class(school_class=serializer.instance, user=self.request.user,
@@ -238,4 +248,218 @@ class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
 
     def perform_destroy(self, instance):
         services.delete_class(school_class=instance, user=self.request.user, request=self.request)
-        
+
+
+# --- Fanlar ---------------------------------------------------------------------------------
+
+
+class SubjectListCreateView(SchoolMixin, generics.ListCreateAPIView):
+    serializer_class = SubjectSerializer
+    permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = Subject.objects.filter(organization=self.organization)
+        p = self.request.query_params
+        if p.get("active") in ("1", "true"):
+            qs = qs.filter(is_active=True)
+        if p.get("q", "").strip():
+            qs = qs.filter(name__icontains=p["q"].strip())
+        return qs
+
+    @extend_schema(parameters=[OpenApiParameter("active", bool), OpenApiParameter("q", str)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        serializer.instance = services.create_subject(organization=self.organization, user=self.request.user,
+                                                      data=dict(serializer.validated_data), request=self.request)
+
+
+class SubjectDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = SubjectSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
+
+    def get_queryset(self):
+        return Subject.objects.filter(organization=self.organization)
+
+    def perform_update(self, serializer):
+        services.update_subject(subject=serializer.instance, user=self.request.user,
+                                data=dict(serializer.validated_data), request=self.request)
+
+    def update(self, request, *args, **kwargs):
+        super().update(request, *args, **kwargs)
+        return Response(SubjectSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+    def perform_destroy(self, instance):
+        services.delete_subject(subject=instance, user=self.request.user, request=self.request)
+
+
+# --- O'quv dasturi -----------------------------------------------------------------------------
+
+
+class CurriculumListCreateView(SchoolMixin, generics.ListCreateAPIView):
+    """Sinf darajasining o'quv dasturi: `levels/<id>/curriculum/`."""
+
+    serializer_class = CurriculumItemSerializer
+    permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
+    pagination_class = None
+
+    def level(self):
+        return get_object_or_404(GradeLevel.objects.filter(organization=self.organization), pk=self.kwargs["pk"])
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return CurriculumItem.objects.none()
+        return CurriculumItem.objects.filter(level=self.level()).select_related("subject")
+
+    def perform_create(self, serializer):
+        d = serializer.validated_data
+        serializer.instance = services.add_curriculum_item(
+            level=self.level(), user=self.request.user, subject=d["subject"],
+            hours_per_week=d["hours_per_week"], request=self.request)
+
+
+class CurriculumDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = CurriculumItemSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
+
+    def get_queryset(self):
+        return CurriculumItem.objects.filter(organization=self.organization).select_related("subject")
+
+    @extend_schema(request=CurriculumUpdateSerializer, responses=CurriculumItemSerializer)
+    def patch(self, request, *args, **kwargs):
+        item = self.get_object()
+        ser = CurriculumUpdateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        services.update_curriculum_item(item=item, user=request.user,
+                                        hours_per_week=ser.validated_data["hours_per_week"], request=request)
+        return Response(CurriculumItemSerializer(self.get_queryset().get(pk=item.pk)).data)
+
+    def perform_destroy(self, instance):
+        services.delete_curriculum_item(item=instance, user=self.request.user, request=self.request)
+
+
+# --- O'qituvchi biriktirish ------------------------------------------------------------------------
+
+
+class ClassAssignmentListCreateView(SchoolMixin, generics.ListCreateAPIView):
+    serializer_class = AssignmentSerializer
+    permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
+    pagination_class = None
+
+    def school_class(self):
+        return get_object_or_404(SchoolClass.objects.filter(organization=self.organization), pk=self.kwargs["pk"])
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return TeachingAssignment.objects.none()
+        return TeachingAssignment.objects.filter(school_class=self.school_class()).select_related(
+            "subject", "teacher", "school_class__level")
+
+    def perform_create(self, serializer):
+        d = serializer.validated_data
+        serializer.instance = services.assign_teacher(
+            school_class=self.school_class(), user=self.request.user, subject=d["subject"],
+            teacher=d["teacher"], request=self.request)
+
+
+class ClassPlanView(SchoolMixin, APIView):
+    """Sinfning haftalik rejasi: daraja dasturi + har fan uchun biriktirilgan o'qituvchi (yo'q bo'lsa null)."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW}
+
+    @extend_schema(responses=ClassPlanSerializer)
+    def get(self, request, org_id, pk):
+        klass = get_object_or_404(SchoolClass.objects.filter(organization=self.organization), pk=pk)
+        assigned = {a.subject_id: a for a in
+                    TeachingAssignment.objects.filter(school_class=klass).select_related("teacher")}
+        items = []
+        for c in CurriculumItem.objects.filter(level_id=klass.level_id).select_related("subject"):
+            a = assigned.get(c.subject_id)
+            items.append({
+                "curriculum_id": c.pk, "subject": c.subject_id, "subject_name": c.subject.name,
+                "hours_per_week": c.hours_per_week, "assignment_id": a.pk if a else None,
+                "teacher": a.teacher_id if a else None,
+                "teacher_name": (a.teacher.get_full_name().strip() or a.teacher.username) if a else None,
+            })
+        data = {"total_hours": sum(i["hours_per_week"] for i in items),
+                "unassigned": sum(1 for i in items if i["assignment_id"] is None), "items": items}
+        return Response(ClassPlanSerializer(data).data)
+
+
+class AssignmentListView(SchoolMixin, generics.ListAPIView):
+    serializer_class = AssignmentSerializer
+    permission_map = {"GET": roles.SCHOOL_VIEW}
+
+    def get_queryset(self):
+        qs = TeachingAssignment.objects.filter(organization=self.organization).select_related(
+            "subject", "teacher", "school_class__level")
+        p = self.request.query_params
+        for name, field in (("teacher", "teacher_id"), ("subject", "subject_id"), ("school_class", "school_class_id"),
+                            ("year", "school_class__year_id")):
+            if p.get(name, "").isdigit():
+                qs = qs.filter(**{field: int(p[name])})
+        if p.get("current") in ("1", "true"):
+            qs = qs.filter(school_class__year__is_current=True)
+        return qs
+
+    @extend_schema(parameters=[OpenApiParameter("teacher", int), OpenApiParameter("subject", int),
+                               OpenApiParameter("school_class", int), OpenApiParameter("year", int),
+                               OpenApiParameter("current", bool)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class AssignmentDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AssignmentSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
+
+    def get_queryset(self):
+        return TeachingAssignment.objects.filter(organization=self.organization).select_related(
+            "subject", "teacher", "school_class__level")
+
+    @extend_schema(request=AssignmentTeacherSerializer, responses=AssignmentSerializer)
+    def patch(self, request, *args, **kwargs):
+        obj = self.get_object()
+        ser = AssignmentTeacherSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        services.change_teacher(assignment=obj, user=request.user, teacher=ser.validated_data["teacher"],
+                                request=request)
+        return Response(AssignmentSerializer(self.get_queryset().get(pk=obj.pk)).data)
+
+    def perform_destroy(self, instance):
+        services.remove_assignment(assignment=instance, user=self.request.user, request=self.request)
+
+
+class TeacherLoadView(SchoolMixin, APIView):
+    """O'qituvchilar yuklamasi (haftalik soat). Standart — joriy o'quv yili; `?year=<id>` bilan boshqa yil."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW}
+
+    @extend_schema(parameters=[OpenApiParameter("year", int)], responses=TeacherLoadSerializer(many=True))
+    def get(self, request, org_id):
+        years = AcademicYear.objects.filter(organization=self.organization)
+        year_id = request.query_params.get("year", "")
+        year = get_object_or_404(years, pk=int(year_id)) if year_id.isdigit() else years.filter(is_current=True).first()
+        if year is None:
+            return Response([])
+        hours = {(c.level_id, c.subject_id): c.hours_per_week
+                 for c in CurriculumItem.objects.filter(organization=self.organization)}
+        rows = {}
+        qs = TeachingAssignment.objects.filter(school_class__year=year).select_related("teacher", "school_class")
+        for a in qs:
+            r = rows.setdefault(a.teacher_id, {
+                "teacher": a.teacher_id, "teacher_name": a.teacher.get_full_name().strip() or a.teacher.username,
+                "classes": set(), "subjects": set(), "hours_per_week": 0})
+            r["classes"].add(a.school_class_id)
+            r["subjects"].add(a.subject_id)
+            r["hours_per_week"] += hours.get((a.school_class.level_id, a.subject_id), 0)
+        data = [dict(r, classes=len(r["classes"]), subjects=len(r["subjects"])) for r in rows.values()]
+        data.sort(key=lambda r: (-r["hours_per_week"], r["teacher"]))
+        return Response(TeacherLoadSerializer(data, many=True).data)

@@ -4,8 +4,8 @@ Maktab CRM'i faqat `private_school` turidagi tashkilotlar uchun (`apps/school`, 
 o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) maktabga `403 not_learning_center`.
 
 ## Reja (8 qadam)
-1. **Akademik sozlamalar, o'quv yili, davrlar, sinf darajalari, sinflar** — shu hisobot
-2. Fanlar, o'quv dasturi, o'qituvchi biriktirish
+1. **Akademik sozlamalar, o'quv yili, davrlar, sinf darajalari, sinflar**
+2. **Fanlar, o'quv dasturi, o'qituvchi biriktirish** — shu hisobotning 2-qadam bo'limi
 3. Maktabga qabul va o'quvchilarni sinfga joylash
 4. Dars jadvali va xonalar
 5. Elektron jurnal, davomat, baholash
@@ -36,4 +36,25 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - **Cheklovlar:** yangi o'quv yiliga sinflarni ko'chirish (keyingi sinfga o'tkazish) 3-qadamda o'quvchilar bilan birga; davlat andozalari
   tavsiya xarakterida (rasmiy me'yorlar bilan maktab o'zi tekshiradi); bayram/ta'til kunlari kalendari jadval qadamida (4-qadam).
 - Testlar: jami 839 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+- 
+
+## 2-qadam: fanlar, o'quv dasturi, o'qituvchi biriktirish
+
+- **Fanlar** (`school/subjects/`): nom (tashkilot ichida katta-kichik harfsiz noyob), qisqa nom, faollik. Filtrlar: `active`, `q`.
+  Dasturda yoki biriktirishda ishlatilgan fanni o'chirib bo'lmaydi (`subject_in_use`) — nofaol qilinadi; nofaol fanni dasturga/biriktirishga qo'shib bo'lmaydi (`subject_inactive`).
+- **O'quv dasturi** (`school/levels/<id>/curriculum/`, `school/curriculum/<id>/`): sinf darajasi uchun fan va haftalik soat (1–40).
+  Bir fan darajada bir marta (`curriculum_exists`). Soatni `PATCH` bilan o'zgartirish mumkin. Fanda o'qituvchi biriktirilgan bo'lsa, uni dasturdan
+  olib tashlab bo'lmaydi (`curriculum_has_assignments`).
+- **O'qituvchi biriktirish** (`school/classes/<id>/assignments/`, `school/assignments/<id>/`): sinf + fan uchun bitta o'qituvchi (`assignment_exists`).
+  Fan sinf darajasi dasturida bo'lishi shart (`subject_not_in_curriculum`). O'qituvchi tashkilotning **faol** xodimi bo'lishi va roli
+  o'qituvchi, direktor yoki egasi bo'lishi kerak (aks holda `400`). `PATCH` faqat o'qituvchini almashtiradi. Sinf o'chirilsa, biriktirishlari ham o'chadi.
+- **Sinf rejasi** (`school/classes/<id>/plan/`): daraja dasturi + har fan uchun o'qituvchi (yo'q bo'lsa `null`), jami soat va biriktirilmaganlar soni.
+- **Biriktirishlar ro'yxati** (`school/assignments/`): filtrlar `teacher`, `subject`, `school_class`, `year`, `current`.
+- **O'qituvchilar yuklamasi** (`school/teachers/load/`): har o'qituvchi uchun sinflar, fanlar va haftalik soat (standart — joriy yil, `?year=`).
+- **Ruxsatlar:** o'qish — `school.view` (hisobchi, o'qituvchi ham), yozish — `school.manage` (egasi, direktor, administrator); yozish obunani talab qiladi.
+- **Parallel xavfsizlik:** barcha o'zgarishlar tashkilot qatorini qulflab bajariladi; takroriy fan, dastur qatori va biriktirish parallel testlarda tekshirilgan,
+  dasturdan olib tashlash va biriktirish o'rtasidagi poyga mos kelmaslik qoldirmaydi.
+- Audit: `subject.*`, `curriculum.added/updated/removed`, `assignment.created/updated/removed`.
+- **Cheklovlar:** dastur sinf darajasi uchun umumiy (o'quv yilidan mustaqil); xodim keyin nofaol qilinsa, mavjud biriktirishlar qoladi
+  (jadval/jurnal qadamlarida faol xodim tekshiriladi); o'qituvchi yuklamasi chegarasi (maks. soat) hozircha yo'q.
 - 

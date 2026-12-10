@@ -5,7 +5,19 @@ from rest_framework import serializers
 
 from apps.organizations.models import Branch
 
-from .models import COUNTRY_CHOICES, AcademicYear, GradeLevel, GradingScale, PeriodType, SchoolClass, SchoolSettings, Term
+from .models import (
+    COUNTRY_CHOICES,
+    AcademicYear,
+    CurriculumItem,
+    GradeLevel,
+    GradingScale,
+    PeriodType,
+    SchoolClass,
+    SchoolSettings,
+    Subject,
+    TeachingAssignment,
+    Term,
+)
 
 User = get_user_model()
 
@@ -113,13 +125,27 @@ class ClassSerializer(serializers.ModelSerializer):
     homeroom_teacher = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False, allow_null=True)
     name = serializers.CharField(read_only=True)
     homeroom_teacher_name = serializers.SerializerMethodField()
+    students_count = serializers.SerializerMethodField()
+    free_slots = serializers.SerializerMethodField()
 
     class Meta:
         model = SchoolClass
         fields = ["id", "name", "year", "level", "section", "branch", "homeroom_teacher",
-                  "homeroom_teacher_name", "capacity", "is_active", "created_at"]
-        read_only_fields = ["id", "name", "homeroom_teacher_name", "created_at"]
+                  "homeroom_teacher_name", "capacity", "students_count", "free_slots", "is_active", "created_at"]
+        read_only_fields = ["id", "name", "homeroom_teacher_name", "students_count", "free_slots", "created_at"]
         extra_kwargs = {"capacity": {"min_value": 1, "max_value": 500}}
+
+    def _count(self, obj) -> int:
+        n = getattr(obj, "students_count", None)
+        if n is None:
+            n = obj.enrollments.filter(status="active").count()
+        return n
+
+    def get_students_count(self, obj) -> int:
+        return self._count(obj)
+
+    def get_free_slots(self, obj) -> int | None:
+        return None if obj.capacity is None else max(obj.capacity - self._count(obj), 0)
 
     def get_homeroom_teacher_name(self, obj) -> str | None:
         t = obj.homeroom_teacher
@@ -130,3 +156,84 @@ class ClassSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Sinf harfini/raqamini kiriting (masalan A).")
         return value
+
+
+def _person(user) -> str | None:
+    return (user.get_full_name().strip() or user.username) if user else None
+
+
+class SubjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Subject
+        fields = ["id", "name", "short_name", "is_active", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Fan nomini kiriting.")
+        return value
+
+    def validate_short_name(self, value):
+        return value.strip()
+
+
+class CurriculumItemSerializer(serializers.ModelSerializer):
+    subject = serializers.PrimaryKeyRelatedField(queryset=Subject.objects.all())
+    subject_name = serializers.CharField(source="subject.name", read_only=True)
+
+    class Meta:
+        model = CurriculumItem
+        fields = ["id", "level", "subject", "subject_name", "hours_per_week"]
+        read_only_fields = ["id", "level", "subject_name"]
+        extra_kwargs = {"hours_per_week": {"min_value": 1, "max_value": 40}}
+        validators = []
+
+
+class CurriculumUpdateSerializer(serializers.Serializer):
+    hours_per_week = serializers.IntegerField(min_value=1, max_value=40)
+
+
+class AssignmentSerializer(serializers.ModelSerializer):
+    subject = serializers.PrimaryKeyRelatedField(queryset=Subject.objects.all())
+    teacher = serializers.PrimaryKeyRelatedField(queryset=User.objects.all())
+    subject_name = serializers.CharField(source="subject.name", read_only=True)
+    teacher_name = serializers.SerializerMethodField()
+    class_name = serializers.CharField(source="school_class.name", read_only=True)
+
+    class Meta:
+        model = TeachingAssignment
+        fields = ["id", "school_class", "class_name", "subject", "subject_name", "teacher", "teacher_name", "created_at"]
+        read_only_fields = ["id", "school_class", "class_name", "subject_name", "teacher_name", "created_at"]
+        validators = []
+
+    def get_teacher_name(self, obj) -> str | None:
+        return _person(obj.teacher)
+
+
+class AssignmentTeacherSerializer(serializers.Serializer):
+    teacher = serializers.PrimaryKeyRelatedField(queryset=User.objects.all())
+
+
+class ClassPlanRowSerializer(serializers.Serializer):
+    curriculum_id = serializers.IntegerField()
+    subject = serializers.IntegerField()
+    subject_name = serializers.CharField()
+    hours_per_week = serializers.IntegerField()
+    assignment_id = serializers.IntegerField(allow_null=True)
+    teacher = serializers.IntegerField(allow_null=True)
+    teacher_name = serializers.CharField(allow_null=True)
+
+
+class ClassPlanSerializer(serializers.Serializer):
+    total_hours = serializers.IntegerField()
+    unassigned = serializers.IntegerField()
+    items = ClassPlanRowSerializer(many=True)
+
+
+class TeacherLoadSerializer(serializers.Serializer):
+    teacher = serializers.IntegerField()
+    teacher_name = serializers.CharField()
+    classes = serializers.IntegerField()
+    subjects = serializers.IntegerField()
+    hours_per_week = serializers.IntegerField()

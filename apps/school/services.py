@@ -12,9 +12,21 @@ from rest_framework.exceptions import APIException, ValidationError
 
 from apps.audit.services import log_action
 from apps.organizations.models import Membership, Organization
+from apps.organizations.roles import Role
 
 from . import presets
-from .models import AcademicYear, GradeLevel, SchoolClass, SchoolSettings, Term
+from .models import (
+    AcademicYear,
+    Admission,
+    ClassEnrollment,
+    CurriculumItem,
+    GradeLevel,
+    SchoolClass,
+    SchoolSettings,
+    Subject,
+    TeachingAssignment,
+    Term,
+)
 
 MAX_YEAR_DAYS = 400
 
@@ -28,6 +40,10 @@ class SchoolConflict(APIException):
 
 def _lock_org(org):
     return Organization.objects.select_for_update().get(pk=org.pk)
+
+
+def _changes(instance, data):
+    return {k: {"old": str(getattr(instance, k)), "new": str(v)} for k, v in data.items() if getattr(instance, k) != v}
 
 
 # --- Sozlamalar ------------------------------------------------------------------
@@ -138,6 +154,8 @@ def delete_year(*, year, user, request=None):
     year = AcademicYear.objects.select_related("organization").get(pk=year.pk)
     if year.classes.exists():
         raise SchoolConflict("year_has_classes", "Sinflari bor o'quv yilini o'chirib bo'lmaydi.")
+    if Admission.objects.filter(year=year).exists():
+        raise SchoolConflict("year_has_admissions", "Qabul arizalari bor o'quv yilini o'chirib bo'lmaydi.")
     log_action(action="academic_year.deleted", organization=year.organization, actor=user, target=year,
                metadata={"name": year.name}, request=request)
     year.terms.all().delete()
@@ -251,6 +269,8 @@ def delete_level(*, level, user, request=None):
     level = GradeLevel.objects.select_related("organization").get(pk=level.pk)
     if level.classes.exists():
         raise SchoolConflict("level_has_classes", "Sinflari bor sinf darajasini o'chirib bo'lmaydi.")
+    if level.admissions.exists():
+        raise SchoolConflict("level_has_admissions", "Qabul arizalari bor sinf darajasini o'chirib bo'lmaydi.")
     log_action(action="grade_level.deleted", organization=level.organization, actor=user, target=level,
                metadata={"name": level.name}, request=request)
     level.delete()
@@ -292,6 +312,12 @@ def update_class(*, school_class, user, data, request=None):
     org = _lock_org(school_class.organization)
     obj = SchoolClass.objects.get(pk=school_class.pk)
     _check_class_refs(org, data)
+    enrolled = ClassEnrollment.objects.filter(school_class=obj, status="active").count()
+    if data.get("capacity") is not None and data["capacity"] < enrolled:
+        raise SchoolConflict("capacity_below_students",
+                             f"Sinfda {enrolled} ta o'quvchi bor, sig'im bundan kam bo'lmasin.")
+    if "year" in data and data["year"].pk != obj.year_id and ClassEnrollment.objects.filter(school_class=obj).exists():
+        raise SchoolConflict("class_has_students", "O'quvchilari bor sinfning o'quv yilini o'zgartirib bo'lmaydi.")
     for k, v in data.items():
         setattr(obj, k, v)
     try:
@@ -306,6 +332,150 @@ def update_class(*, school_class, user, data, request=None):
 @transaction.atomic
 def delete_class(*, school_class, user, request=None):
     org = _lock_org(school_class.organization)
+    if ClassEnrollment.objects.filter(school_class=school_class).exists():
+        raise SchoolConflict("class_has_students", "O'quvchilar tarixi bor sinfni o'chirib bo'lmaydi. Uni nofaol qiling.")
     log_action(action="school_class.deleted", organization=org, actor=user, target=school_class,
                metadata={"name": school_class.name}, request=request)
     school_class.delete()
+
+
+# --- Fanlar ----------------------------------------------------------------------------
+
+
+@transaction.atomic
+def create_subject(*, organization, user, data, request=None):
+    _lock_org(organization)
+    try:
+        with transaction.atomic():
+            obj = Subject.objects.create(organization=organization, **data)
+    except IntegrityError:
+        raise SchoolConflict("subject_exists", "Bunday nomli fan allaqachon bor.")
+    log_action(action="subject.created", organization=organization, actor=user, target=obj, request=request)
+    return obj
+
+
+@transaction.atomic
+def update_subject(*, subject, user, data, request=None):
+    _lock_org(subject.organization)
+    subject = Subject.objects.select_related("organization").get(pk=subject.pk)
+    for k, v in data.items():
+        setattr(subject, k, v)
+    try:
+        with transaction.atomic():
+            subject.save()
+    except IntegrityError:
+        raise SchoolConflict("subject_exists", "Bunday nomli fan allaqachon bor.")
+    log_action(action="subject.updated", organization=subject.organization, actor=user, target=subject, request=request)
+    return subject
+
+
+@transaction.atomic
+def delete_subject(*, subject, user, request=None):
+    _lock_org(subject.organization)
+    subject = Subject.objects.select_related("organization").get(pk=subject.pk)
+    if subject.curriculum.exists() or subject.assignments.exists():
+        raise SchoolConflict("subject_in_use", "O'quv dasturi yoki o'qituvchi biriktirilgan fanni o'chirib bo'lmaydi. "
+                                               "Uni nofaol qilishingiz mumkin.")
+    log_action(action="subject.deleted", organization=subject.organization, actor=user, target=subject,
+               metadata={"name": subject.name}, request=request)
+    subject.delete()
+
+
+# --- O'quv dasturi -----------------------------------------------------------------------
+
+
+def _check_subject_usable(org, subject):
+    if subject.organization_id != org.pk:
+        raise ValidationError({"subject": ["Fan topilmadi."]})
+    if not subject.is_active:
+        raise SchoolConflict("subject_inactive", "Nofaol fanni ishlatib bo'lmaydi.")
+
+
+@transaction.atomic
+def add_curriculum_item(*, level, user, subject, hours_per_week, request=None):
+    org = _lock_org(level.organization)
+    _check_subject_usable(org, subject)
+    try:
+        with transaction.atomic():
+            obj = CurriculumItem.objects.create(organization=org, level=level, subject=subject,
+                                                hours_per_week=hours_per_week)
+    except IntegrityError:
+        raise SchoolConflict("curriculum_exists", "Bu fan shu sinf darajasining dasturida allaqachon bor.")
+    log_action(action="curriculum.added", organization=org, actor=user, target=obj,
+               metadata={"level": level.name, "subject": subject.name, "hours": hours_per_week}, request=request)
+    return obj
+
+
+@transaction.atomic
+def update_curriculum_item(*, item, user, hours_per_week, request=None):
+    org = _lock_org(item.organization)
+    item = CurriculumItem.objects.select_related("level", "subject").get(pk=item.pk)
+    item.hours_per_week = hours_per_week
+    item.save(update_fields=["hours_per_week"])
+    log_action(action="curriculum.updated", organization=org, actor=user, target=item,
+               metadata={"hours": hours_per_week}, request=request)
+    return item
+
+
+@transaction.atomic
+def delete_curriculum_item(*, item, user, request=None):
+    org = _lock_org(item.organization)
+    item = CurriculumItem.objects.select_related("level", "subject").get(pk=item.pk)
+    if TeachingAssignment.objects.filter(subject=item.subject, school_class__level=item.level).exists():
+        raise SchoolConflict("curriculum_has_assignments",
+                             "Bu fan uchun sinflarda o'qituvchi biriktirilgan. Avval biriktirishni olib tashlang.")
+    log_action(action="curriculum.removed", organization=org, actor=user, target=item,
+               metadata={"level": item.level.name, "subject": item.subject.name}, request=request)
+    item.delete()
+
+
+# --- O'qituvchi biriktirish ------------------------------------------------------------------
+
+TEACHING_ROLES = (Role.TEACHER, Role.DIRECTOR, Role.OWNER)
+
+
+def _check_teacher(org, teacher):
+    ok = Membership.objects.filter(user=teacher, organization=org, is_active=True, role__in=TEACHING_ROLES).exists()
+    if not ok:
+        raise ValidationError({"teacher": ["Bu foydalanuvchi tashkilotning faol o'qituvchisi emas."]})
+
+
+@transaction.atomic
+def assign_teacher(*, school_class, user, subject, teacher, request=None):
+    org = _lock_org(school_class.organization)
+    school_class = SchoolClass.objects.select_related("level", "year").get(pk=school_class.pk)
+    _check_subject_usable(org, subject)
+    _check_teacher(org, teacher)
+    if not CurriculumItem.objects.filter(level=school_class.level, subject=subject).exists():
+        raise SchoolConflict("subject_not_in_curriculum",
+                             f"\"{subject.name}\" fani {school_class.level.name} o'quv dasturida yo'q.")
+    try:
+        with transaction.atomic():
+            obj = TeachingAssignment.objects.create(organization=org, school_class=school_class,
+                                                    subject=subject, teacher=teacher)
+    except IntegrityError:
+        raise SchoolConflict("assignment_exists", "Bu sinfda bu fanga o'qituvchi allaqachon biriktirilgan.")
+    log_action(action="assignment.created", organization=org, actor=user, target=obj,
+               metadata={"class": school_class.name, "subject": subject.name, "teacher": teacher.pk}, request=request)
+    return obj
+
+
+@transaction.atomic
+def change_teacher(*, assignment, user, teacher, request=None):
+    org = _lock_org(assignment.organization)
+    assignment = TeachingAssignment.objects.select_related("school_class", "subject").get(pk=assignment.pk)
+    _check_teacher(org, teacher)
+    assignment.teacher = teacher
+    assignment.save(update_fields=["teacher"])
+    log_action(action="assignment.updated", organization=org, actor=user, target=assignment,
+               metadata={"teacher": teacher.pk}, request=request)
+    return assignment
+
+
+@transaction.atomic
+def remove_assignment(*, assignment, user, request=None):
+    org = _lock_org(assignment.organization)
+    assignment = TeachingAssignment.objects.select_related("school_class", "subject").get(pk=assignment.pk)
+    log_action(action="assignment.removed", organization=org, actor=user, target=assignment,
+               metadata={"class": assignment.school_class.name, "subject": assignment.subject.name}, request=request)
+    assignment.delete()

@@ -126,4 +126,206 @@ class SchoolClass(models.Model):
     @property
     def name(self):
         return f"{self.level.name} {self.section}"
-    
+
+
+class Subject(models.Model):
+    """Fan (Matematika, Ona tili ...). Tashkilot ichida nomi katta-kichik harfsiz noyob."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="school_subjects")
+    name = models.CharField(max_length=100)
+    short_name = models.CharField(max_length=20, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(_f.Lower("name"), "organization", name="unique_subject_name_per_org"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class CurriculumItem(models.Model):
+    """O'quv dasturi: sinf darajasida fan haftasiga necha soat o'tiladi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="curriculum_items")
+    level = models.ForeignKey(GradeLevel, on_delete=models.CASCADE, related_name="curriculum")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="curriculum")
+    hours_per_week = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ["level__ordinal", "subject__name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["level", "subject"], name="one_curriculum_item_per_level_subject"),
+            models.CheckConstraint(condition=Q(hours_per_week__gte=1) & Q(hours_per_week__lte=40),
+                                   name="curriculum_hours_range"),
+        ]
+
+
+class TeachingAssignment(models.Model):
+    """Sinfda ma'lum fanni o'qituvchi o'tadi (sinf + fan uchun bitta o'qituvchi)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="teaching_assignments")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.CASCADE, related_name="assignments")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="assignments")
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["school_class_id", "subject__name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["school_class", "subject"], name="one_teacher_per_class_subject"),
+        ]
+
+
+class SchoolStudentStatus(models.TextChoices):
+    ACTIVE = "active", "O'qiydi"
+    LEFT = "left", "Chiqib ketgan"
+    GRADUATED = "graduated", "Bitirgan"
+
+
+class Gender(models.TextChoices):
+    MALE = "male", "O'g'il"
+    FEMALE = "female", "Qiz"
+
+
+class SchoolStudent(models.Model):
+    """Maktab o'quvchisi. O'chirilmaydi: holati o'zgaradi (jurnal, to'lov tarixi saqlanishi uchun)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="school_students")
+    branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    first_name = models.CharField("ism", max_length=100)
+    last_name = models.CharField("familiya", max_length=100)
+    middle_name = models.CharField("otasining ismi", max_length=100, blank=True)
+    birth_date = models.DateField("tug'ilgan sana")
+    gender = models.CharField(max_length=6, choices=Gender.choices, blank=True)
+    phone = models.CharField("telefon", max_length=20, blank=True)
+    address = models.CharField("manzil", max_length=300, blank=True)
+    status = models.CharField(max_length=10, choices=SchoolStudentStatus.choices, default=SchoolStudentStatus.ACTIVE)
+    joined_on = models.DateField("maktabga kirgan sana")
+    note = models.TextField("izoh", blank=True, max_length=2000)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["last_name", "first_name", "id"]
+        indexes = [models.Index(fields=["organization", "status"], name="school_student_org_status_idx")]
+
+    @property
+    def full_name(self):
+        return " ".join(p for p in (self.last_name, self.first_name, self.middle_name) if p)
+
+    def __str__(self):
+        return self.full_name
+
+
+class SchoolStudentGuardian(models.Model):
+    """O'quvchining ota-onasi/vasiysi (`crm.Guardian` aloqa ma'lumoti qayta ishlatiladi)."""
+
+    student = models.ForeignKey(SchoolStudent, on_delete=models.CASCADE, related_name="guardian_links")
+    guardian = models.ForeignKey("crm.Guardian", on_delete=models.CASCADE, related_name="school_links")
+    relation = models.CharField(max_length=10, default="other")
+    is_primary = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "guardian"], name="unique_school_student_guardian"),
+            models.UniqueConstraint(
+                fields=["student"], condition=Q(is_primary=True), name="one_primary_guardian_per_school_student"
+            ),
+        ]
+
+
+class EnrollmentStatus(models.TextChoices):
+    ACTIVE = "active", "Sinfda"
+    LEFT = "left", "Chiqqan"
+
+
+class ClassEnrollment(models.Model):
+    """O'quvchining sinfdagi o'rni. Bir o'quv yilida bitta faol sinf; tarix saqlanadi."""
+
+    student = models.ForeignKey(SchoolStudent, on_delete=models.CASCADE, related_name="enrollments")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.PROTECT, related_name="enrollments")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=10, choices=EnrollmentStatus.choices, default=EnrollmentStatus.ACTIVE)
+    joined_on = models.DateField()
+    left_on = models.DateField(null=True, blank=True)
+    left_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-joined_on", "-id"]
+        indexes = [models.Index(fields=["school_class", "status"], name="class_enroll_cls_status_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "year"],
+                condition=Q(status="active"),
+                name="one_active_class_per_student_per_year",
+            ),
+            models.CheckConstraint(
+                condition=(Q(status="active", left_on__isnull=True) | Q(status="left", left_on__isnull=False)),
+                name="class_enrollment_left_on_matches_status",
+            ),
+        ]
+
+
+class AdmissionStatus(models.TextChoices):
+    NEW = "new", "Yangi"
+    INTERVIEW = "interview", "Suhbat"
+    ACCEPTED = "accepted", "Qabul qilindi"
+    ENROLLED = "enrolled", "O'quvchi bo'ldi"
+    REJECTED = "rejected", "Rad etildi"
+    WITHDRAWN = "withdrawn", "Ariza qaytarib olindi"
+
+
+OPEN_ADMISSION_STATUSES = ("new", "interview", "accepted")
+
+
+class Admission(models.Model):
+    """Maktabga qabul arizasi: nomzod o'quvchi va ota-ona ma'lumoti, suhbat va qaror."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="admissions")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="admissions")
+    level = models.ForeignKey(GradeLevel, on_delete=models.PROTECT, related_name="admissions")
+    first_name = models.CharField("ism", max_length=100)
+    last_name = models.CharField("familiya", max_length=100)
+    middle_name = models.CharField("otasining ismi", max_length=100, blank=True)
+    birth_date = models.DateField("tug'ilgan sana")
+    gender = models.CharField(max_length=6, choices=Gender.choices, blank=True)
+    guardian_name = models.CharField("ota-ona F.I.O.", max_length=200)
+    guardian_phone = models.CharField("ota-ona telefoni", max_length=20)
+    guardian_relation = models.CharField(max_length=10, default="other")
+    source = models.CharField(max_length=15, default="other")
+    note = models.TextField("izoh", blank=True, max_length=2000)
+    status = models.CharField(max_length=10, choices=AdmissionStatus.choices, default=AdmissionStatus.NEW)
+    interview_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=500, blank=True)
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    student = models.OneToOneField(
+        SchoolStudent, null=True, blank=True, on_delete=models.PROTECT, related_name="admission"
+    )
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["organization", "status"], name="admission_org_status_idx")]
+        constraints = [
+            # Bir bola uchun bir yilda bitta ochiq ariza (takrorlarning oldini olish).
+            models.UniqueConstraint(
+                "organization", "year", "guardian_phone", _f.Lower("first_name"), "birth_date",
+                condition=Q(status__in=["new", "interview", "accepted"]),
+                name="one_open_admission_per_child_per_year",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.last_name} {self.first_name} ({self.get_status_display()})"

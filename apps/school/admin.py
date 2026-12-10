@@ -1,6 +1,18 @@
 from django.contrib import admin
 
-from .models import AcademicYear, GradeLevel, SchoolClass, SchoolSettings, Term
+from .models import (
+    AcademicYear,
+    Admission,
+    ClassEnrollment,
+    CurriculumItem,
+    GradeLevel,
+    SchoolClass,
+    SchoolSettings,
+    SchoolStudent,
+    Subject,
+    TeachingAssignment,
+    Term,
+)
 
 
 @admin.register(SchoolSettings)
@@ -28,3 +40,39 @@ class GradeLevelAdmin(admin.ModelAdmin):
 class SchoolClassAdmin(admin.ModelAdmin):
     list_display = ("__str__", "organization", "year", "homeroom_teacher", "is_active")
     search_fields = ("section", "organization__name")
+
+
+@admin.register(Subject)
+class SubjectAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "is_active")
+    search_fields = ("name", "organization__name")
+
+
+@admin.register(CurriculumItem)
+class CurriculumItemAdmin(admin.ModelAdmin):
+    list_display = ("level", "subject", "hours_per_week", "organization")
+
+
+@admin.register(TeachingAssignment)
+class TeachingAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("school_class", "subject", "teacher", "organization")
+
+
+@admin.register(SchoolStudent)
+class SchoolStudentAdmin(admin.ModelAdmin):
+    list_display = ("full_name", "organization", "status", "birth_date")
+    list_filter = ("status",)
+    search_fields = ("first_name", "last_name", "phone", "organization__name")
+
+
+@admin.register(ClassEnrollment)
+class ClassEnrollmentAdmin(admin.ModelAdmin):
+    list_display = ("student", "school_class", "status", "joined_on", "left_on")
+    list_filter = ("status",)
+
+
+@admin.register(Admission)
+class AdmissionAdmin(admin.ModelAdmin):
+    list_display = ("last_name", "first_name", "organization", "year", "level", "status")
+    list_filter = ("status",)
+    search_fields = ("first_name", "last_name", "guardian_phone", "organization__name")
