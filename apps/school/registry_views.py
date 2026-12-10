@@ -13,11 +13,11 @@ from .registry_serializers import (
     AdmissionEnrollSerializer,
     AdmissionSerializer,
     AdmissionStatusInputSerializer,
-    EnrollInputSerializer,
-    EnrollmentSerializer,
+    SchoolEnrollInputSerializer,
+    SchoolEnrollmentSerializer,
     GuardianInputSerializer,
     SchoolStudentSerializer,
-    StudentGuardianSerializer,
+    SchoolStudentGuardianSerializer,
 )
 from .views import SchoolMixin
 
@@ -88,14 +88,14 @@ class StudentDetailView(_StudentBase, generics.RetrieveUpdateAPIView):
 class StudentGuardianCreateView(_StudentBase, APIView):
     permission_map = {"POST": roles.STUDENT_MANAGE}
 
-    @extend_schema(request=GuardianInputSerializer, responses={201: StudentGuardianSerializer})
+    @extend_schema(request=GuardianInputSerializer, responses={201: SchoolStudentGuardianSerializer})
     def post(self, request, org_id, pk):
         student = self.get_student()
         serializer = GuardianInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         link = registry.link_guardian(student=student, user=request.user, request=request,
                                       **serializer.validated_data)
-        return Response(StudentGuardianSerializer(link).data, status=status.HTTP_201_CREATED)
+        return Response(SchoolStudentGuardianSerializer(link).data, status=status.HTTP_201_CREATED)
 
 
 class StudentGuardianDeleteView(_StudentBase, APIView):
@@ -111,35 +111,35 @@ class StudentGuardianDeleteView(_StudentBase, APIView):
 class StudentEnrollView(_StudentBase, APIView):
     permission_map = {"POST": roles.STUDENT_MANAGE}
 
-    @extend_schema(request=EnrollInputSerializer, responses={201: EnrollmentSerializer})
+    @extend_schema(request=SchoolEnrollInputSerializer, responses={201: SchoolEnrollmentSerializer})
     def post(self, request, org_id, pk):
         student = self.get_student()
-        serializer = EnrollInputSerializer(data=request.data)
+        serializer = SchoolEnrollInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         enrollment = registry.enroll_student(
             student=student, school_class=serializer.validated_data["school_class"],
             joined_on=serializer.validated_data.get("date"), user=request.user, request=request)
-        return Response(EnrollmentSerializer(enrollment).data, status=status.HTTP_201_CREATED)
+        return Response(SchoolEnrollmentSerializer(enrollment).data, status=status.HTTP_201_CREATED)
 
 
 class StudentTransferView(_StudentBase, APIView):
     permission_map = {"POST": roles.STUDENT_MANAGE}
 
-    @extend_schema(request=EnrollInputSerializer, responses={201: EnrollmentSerializer})
+    @extend_schema(request=SchoolEnrollInputSerializer, responses={201: SchoolEnrollmentSerializer})
     def post(self, request, org_id, pk):
         student = self.get_student()
-        serializer = EnrollInputSerializer(data=request.data)
+        serializer = SchoolEnrollInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         enrollment = registry.transfer_student(
             student=student, school_class=serializer.validated_data["school_class"],
             on=serializer.validated_data.get("date"), user=request.user, request=request)
-        return Response(EnrollmentSerializer(enrollment).data, status=status.HTTP_201_CREATED)
+        return Response(SchoolEnrollmentSerializer(enrollment).data, status=status.HTTP_201_CREATED)
 
 
 class StudentEnrollmentsView(_StudentBase, generics.ListAPIView):
     """O'quvchining sinflari tarixi."""
 
-    serializer_class = EnrollmentSerializer
+    serializer_class = SchoolEnrollmentSerializer
     permission_map = {"GET": roles.STUDENT_VIEW}
     pagination_class = None
 

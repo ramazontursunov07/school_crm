@@ -329,3 +329,100 @@ class Admission(models.Model):
 
     def __str__(self):
         return f"{self.last_name} {self.first_name} ({self.get_status_display()})"
+
+
+class ClassroomKind(models.TextChoices):
+    CLASSROOM = "classroom", "Sinf xonasi"
+    LAB = "lab", "Laboratoriya"
+    GYM = "gym", "Sport zali"
+    HALL = "hall", "Zal"
+    OTHER = "other", "Boshqa"
+
+
+class Classroom(models.Model):
+    """Maktab xonasi. Dars jadvalida bir vaqtda bitta sinf band qila oladi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="classrooms")
+    branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10, choices=ClassroomKind.choices, default=ClassroomKind.CLASSROOM)
+    capacity = models.PositiveSmallIntegerField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(_f.Lower("name"), "organization", name="unique_classroom_name_per_org"),
+            models.CheckConstraint(condition=Q(capacity__isnull=True) | Q(capacity__gte=1),
+                                   name="classroom_capacity_positive"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class BellPeriod(models.Model):
+    """Qo'ng'iroq jadvali: kun davomidagi dars tartib raqami va vaqti (hamma sinflar uchun umumiy)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="bell_periods")
+    number = models.PositiveSmallIntegerField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "number"], name="unique_bell_number_per_org"),
+            models.CheckConstraint(condition=Q(end_time__gt=models.F("start_time")), name="bell_time_ordered"),
+            models.CheckConstraint(condition=Q(number__gte=1) & Q(number__lte=12), name="bell_number_range"),
+        ]
+
+
+class TimetableEntry(models.Model):
+    """Sinfning haftalik jadvalidagi bitta dars: hafta kuni + qo'ng'iroq raqami + (fan, o'qituvchi) + xona.
+
+    `year` sinfning o'quv yilidan nusxa (xona band bo'lishini bazaning o'zi ham kafolatlashi uchun).
+    O'qituvchining bandligi biriktirish orqali aniqlanadi va xizmat qatlamida qulf ostida tekshiriladi.
+    """
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.CASCADE, related_name="timetable")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="timetable")
+    weekday = models.PositiveSmallIntegerField()
+    period = models.ForeignKey(BellPeriod, on_delete=models.PROTECT, related_name="entries")
+    classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.PROTECT, related_name="entries")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["weekday", "period__number", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["school_class", "weekday", "period"], name="one_lesson_per_class_slot"),
+            models.UniqueConstraint(fields=["year", "classroom", "weekday", "period"],
+                                    condition=Q(classroom__isnull=False), name="one_class_per_classroom_slot"),
+            models.CheckConstraint(condition=Q(weekday__gte=0) & Q(weekday__lte=6), name="timetable_weekday_range"),
+        ]
+
+
+class HolidayKind(models.TextChoices):
+    HOLIDAY = "holiday", "Bayram"
+    BREAK = "break", "Ta'til"
+    OTHER = "other", "Boshqa dam olish kuni"
+
+
+class Holiday(models.Model):
+    """Dars bo'lmaydigan kunlar (bayram, ta'til). Sana oralig'i ikkala chegarasi bilan."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="holidays")
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=10, choices=HolidayKind.choices, default=HolidayKind.HOLIDAY)
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    class Meta:
+        ordering = ["start_date", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_date__gte=models.F("start_date")), name="holiday_dates_ordered"),
+            models.UniqueConstraint(_f.Lower("name"), "organization", "start_date", name="unique_holiday_per_start"),
+        ]

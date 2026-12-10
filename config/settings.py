@@ -187,6 +187,8 @@ SPECTACULAR_SETTINGS = {
         "SchoolEnrollmentStatusEnum": "apps.school.models.EnrollmentStatus",
         "AdmissionStatusEnum": "apps.school.models.AdmissionStatus",
         "GenderEnum": "apps.school.models.Gender",
+        "ClassroomKindEnum": "apps.school.models.ClassroomKind",
+        "HolidayKindEnum": "apps.school.models.HolidayKind",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"

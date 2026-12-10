@@ -26,6 +26,7 @@ from .models import (
     Subject,
     TeachingAssignment,
     Term,
+    TimetableEntry,
 )
 
 MAX_YEAR_DAYS = 400
@@ -316,6 +317,8 @@ def update_class(*, school_class, user, data, request=None):
     if data.get("capacity") is not None and data["capacity"] < enrolled:
         raise SchoolConflict("capacity_below_students",
                              f"Sinfda {enrolled} ta o'quvchi bor, sig'im bundan kam bo'lmasin.")
+    if "year" in data and data["year"].pk != obj.year_id and TimetableEntry.objects.filter(school_class=obj).exists():
+        raise SchoolConflict("class_has_timetable", "Dars jadvali bor sinfning o'quv yilini o'zgartirib bo'lmaydi.")
     if "year" in data and data["year"].pk != obj.year_id and ClassEnrollment.objects.filter(school_class=obj).exists():
         raise SchoolConflict("class_has_students", "O'quvchilari bor sinfning o'quv yilini o'zgartirib bo'lmaydi.")
     for k, v in data.items():
@@ -336,6 +339,7 @@ def delete_class(*, school_class, user, request=None):
         raise SchoolConflict("class_has_students", "O'quvchilar tarixi bor sinfni o'chirib bo'lmaydi. Uni nofaol qiling.")
     log_action(action="school_class.deleted", organization=org, actor=user, target=school_class,
                metadata={"name": school_class.name}, request=request)
+    TimetableEntry.objects.filter(school_class=school_class).delete()
     school_class.delete()
 
 
@@ -410,6 +414,11 @@ def add_curriculum_item(*, level, user, subject, hours_per_week, request=None):
 def update_curriculum_item(*, item, user, hours_per_week, request=None):
     org = _lock_org(item.organization)
     item = CurriculumItem.objects.select_related("level", "subject").get(pk=item.pk)
+    placed = max((TimetableEntry.objects.filter(assignment=a).count() for a in TeachingAssignment.objects.filter(
+        subject=item.subject, school_class__level=item.level)), default=0)
+    if hours_per_week < placed:
+        raise SchoolConflict("hours_below_timetable",
+                             f"Jadvalda shu fan {placed} soat qo'yilgan; avval jadvaldan kamaytiring.")
     item.hours_per_week = hours_per_week
     item.save(update_fields=["hours_per_week"])
     log_action(action="curriculum.updated", organization=org, actor=user, target=item,
@@ -465,6 +474,10 @@ def change_teacher(*, assignment, user, teacher, request=None):
     org = _lock_org(assignment.organization)
     assignment = TeachingAssignment.objects.select_related("school_class", "subject").get(pk=assignment.pk)
     _check_teacher(org, teacher)
+    if teacher.pk != assignment.teacher_id:
+        from .timetable import check_teacher_change
+
+        check_teacher_change(org, assignment, teacher)
     assignment.teacher = teacher
     assignment.save(update_fields=["teacher"])
     log_action(action="assignment.updated", organization=org, actor=user, target=assignment,
@@ -476,6 +489,9 @@ def change_teacher(*, assignment, user, teacher, request=None):
 def remove_assignment(*, assignment, user, request=None):
     org = _lock_org(assignment.organization)
     assignment = TeachingAssignment.objects.select_related("school_class", "subject").get(pk=assignment.pk)
+    if TimetableEntry.objects.filter(assignment=assignment).exists():
+        raise SchoolConflict("assignment_has_timetable", "Fan dars jadvalida turibdi. Avval jadvaldan olib tashlang.")
     log_action(action="assignment.removed", organization=org, actor=user, target=assignment,
                metadata={"class": assignment.school_class.name, "subject": assignment.subject.name}, request=request)
     assignment.delete()
+    

@@ -23,7 +23,7 @@ def _strip(value):
     return value.strip()
 
 
-class StudentGuardianSerializer(serializers.ModelSerializer):
+class SchoolStudentGuardianSerializer(serializers.ModelSerializer):
     guardian = serializers.IntegerField(source="guardian_id", read_only=True)
     full_name = serializers.CharField(source="guardian.full_name", read_only=True)
     phone = serializers.CharField(source="guardian.phone", read_only=True)
@@ -39,7 +39,7 @@ class SchoolStudentSerializer(serializers.ModelSerializer):
     # Faqat yaratishda: shu zahoti sinfga joylash.
     school_class = serializers.PrimaryKeyRelatedField(queryset=SchoolClass.objects.all(), required=False, write_only=True)
     full_name = serializers.CharField(read_only=True)
-    guardians = StudentGuardianSerializer(source="guardian_links", many=True, read_only=True)
+    guardians = SchoolStudentGuardianSerializer(source="guardian_links", many=True, read_only=True)
     current_class = serializers.SerializerMethodField()
     joined_on = serializers.DateField(required=False)
 
@@ -81,7 +81,7 @@ class SchoolStudentSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class EnrollmentSerializer(serializers.ModelSerializer):
+class SchoolEnrollmentSerializer(serializers.ModelSerializer):
     student = serializers.IntegerField(source="student_id", read_only=True)
     school_class = serializers.IntegerField(source="school_class_id", read_only=True)
     class_name = serializers.CharField(source="school_class.name", read_only=True)
@@ -94,7 +94,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class EnrollInputSerializer(serializers.Serializer):
+class SchoolEnrollInputSerializer(serializers.Serializer):
     school_class = serializers.PrimaryKeyRelatedField(queryset=SchoolClass.objects.all())
     date = serializers.DateField(required=False, allow_null=True)
 
@@ -150,4 +150,3 @@ class AdmissionStatusInputSerializer(serializers.Serializer):
 class AdmissionEnrollSerializer(serializers.Serializer):
     school_class = serializers.PrimaryKeyRelatedField(queryset=SchoolClass.objects.all())
     joined_on = serializers.DateField(required=False, allow_null=True)
-    

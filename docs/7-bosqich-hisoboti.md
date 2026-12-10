@@ -57,4 +57,33 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - Audit: `subject.*`, `curriculum.added/updated/removed`, `assignment.created/updated/removed`.
 - **Cheklovlar:** dastur sinf darajasi uchun umumiy (o'quv yilidan mustaqil); xodim keyin nofaol qilinsa, mavjud biriktirishlar qoladi
   (jadval/jurnal qadamlarida faol xodim tekshiriladi); o'qituvchi yuklamasi chegarasi (maks. soat) hozircha yo'q.
+
+## 4-qadam: xonalar, qo'ng'iroq jadvali, haftalik dars jadvali, bayramlar
+
+- **Xonalar** (`school/classrooms/`): nom (noyob), tur (sinf xonasi/laboratoriya/sport zali/zal/boshqa), filial, sig'im, faollik. Jadvalda ishlatilgan xonani
+  o'chirib bo'lmaydi (`classroom_in_use`) — nofaol qilinadi. Filtrlar: `active`, `branch`.
+- **Qo'ng'iroq jadvali** (`school/bells/`): kun davomidagi dars raqami (1–12) va vaqti, hamma sinflar uchun umumiy. Vaqtlar kesishmaydi (`period_overlap`),
+  raqam tartibi vaqt tartibiga mos (`period_order`), raqam takrorlanmaydi (`period_exists`). `POST bells/generate/` — sozlamadagi dars davomiyligi bo'yicha
+  tayyor jadval (`first_start`, `count`, `break_minutes`, ixtiyoriy `long_break_after`/`long_break_minutes`); jadval bor bo'lsa `periods_exist`.
+  Jadvalda ishlatilgan darsni o'chirib yoki uning raqamini o'zgartirib bo'lmaydi (`period_in_use`).
+- **Haftalik jadval** (`school/timetable/`): qator = sinfning (fan + o'qituvchi biriktirilishi) + hafta kuni + qo'ng'iroq raqami + ixtiyoriy xona. Tekshiruvlar:
+  `class_busy` (sinfda shu vaqtda boshqa dars), `teacher_busy` (o'qituvchi boshqa sinfda — xabarda qaysi sinf ko'rsatiladi), `classroom_busy`,
+  `hours_exceeded` (fan o'quv dasturidagi haftalik soatdan ko'p qo'yilmaydi), `class_inactive`, `classroom_inactive`; kun maktab haftasidan (sozlama) tashqarida
+  bo'lsa `400`; xona va sinf filiali mos bo'lishi kerak. `PATCH timetable/<id>/` — darsni boshqa kun/qo'ng'iroq/xonaga ko'chiradi (xuddi shu tekshiruvlar bilan).
+  Filtrlar: `year` (standart — joriy), `school_class`, `teacher`, `classroom`, `weekday`, `subject`.
+- **Boshqa qadamlar bilan bog'lanish:** jadvalda turgan fanni sinfdan olib tashlab bo'lmaydi (`assignment_has_timetable`); o'qituvchini almashtirganda yangi
+  o'qituvchining jadvali tekshiriladi (`teacher_busy`); dastur soatini jadvaldagidan kam qilib bo'lmaydi (`hours_below_timetable`); jadvali bor sinfning
+  o'quv yilini o'zgartirib bo'lmaydi (`class_has_timetable`); sinf o'chirilsa jadvali ham o'chadi.
+- **Ko'rinishlar:** `timetable/week/?school_class=|teacher=|classroom=` — bitta ob'ekt uchun kunlar bo'yicha haftalik jadval; `timetable/schedule/?from=&to=` (≤ 62 kun,
+  standart — bugundan 7 kun) — aniq sanalar bo'yicha dars rejasi: o'quv yili chegarasi va bayramlar hisobga olinadi (`off_reason`: `holiday` / `no_academic_year`),
+  sinf/o'qituvchi/xona bo'yicha filtr; `timetable/coverage/` — har sinfda dasturdagi va qo'yilgan soatlar, yetishmayotgan soat, o'qituvchisiz fanlar soati, `complete`.
+- **Bayram va ta'tillar** (`school/holidays/`): nom, tur (bayram/ta'til/boshqa), sanalar oralig'i (ikkala chegara kiradi); bir sanada bir nom takrorlanmaydi. Filtr `from`/`to`.
+- **Ruxsatlar:** o'qish — `school.view` (o'qituvchi, hisobchi ham), yozish — `school.manage`; yozish obunani talab qiladi. Barcha o'zgarishlar tashkilot qatorini
+  qulflab bajariladi; o'qituvchi/xona qo'sh band bo'lishi, soat limiti va o'qituvchi almashtirish poygasi parallel testlarda tekshirilgan.
+- Audit: `classroom.*`, `bell_period.*`, `bell_periods.generated`, `timetable.added/moved/removed`, `holiday.*`.
+- **Cheklovlar:** jadval haftalik takrorlanadi (davr/chorak bo'yicha alohida jadval yo'q); bir sinfga bir vaqtda bitta dars (kichik guruhlarga bo'lish — keyin);
+  almashtirish (bir kunlik o'qituvchi/xona o'zgarishi) 5-qadamda jurnal bilan birga; aniq sanali darslar (jurnal yozuvlari) 5-qadamda `timetable/schedule/` asosida
+  yaratiladi; xona sig'imi va sinf o'quvchilari soni solishtirilmaydi; o'qituvchining maksimal kunlik/haftalik yuklamasi chegarasi yo'q.
+- Testlar: jami 913 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza (3-qadamdagi `StudentGuardian`/`Enrollment`/`EnrollInput` schema
+  nom to'qnashuvlari ham tuzatildi: `SchoolStudentGuardianSerializer`, `SchoolEnrollmentSerializer`, `SchoolEnrollInputSerializer`).
 - 

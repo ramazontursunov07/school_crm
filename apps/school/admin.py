@@ -3,15 +3,19 @@ from django.contrib import admin
 from .models import (
     AcademicYear,
     Admission,
+    BellPeriod,
+    Classroom,
     ClassEnrollment,
     CurriculumItem,
     GradeLevel,
+    Holiday,
     SchoolClass,
     SchoolSettings,
     SchoolStudent,
     Subject,
     TeachingAssignment,
     Term,
+    TimetableEntry,
 )
 
 
@@ -76,3 +80,24 @@ class AdmissionAdmin(admin.ModelAdmin):
     list_display = ("last_name", "first_name", "organization", "year", "level", "status")
     list_filter = ("status",)
     search_fields = ("first_name", "last_name", "guardian_phone", "organization__name")
+
+
+@admin.register(Classroom)
+class ClassroomAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "kind", "capacity", "is_active")
+    search_fields = ("name", "organization__name")
+
+
+@admin.register(BellPeriod)
+class BellPeriodAdmin(admin.ModelAdmin):
+    list_display = ("organization", "number", "start_time", "end_time")
+
+
+@admin.register(TimetableEntry)
+class TimetableEntryAdmin(admin.ModelAdmin):
+    list_display = ("school_class", "assignment", "weekday", "period", "classroom")
+
+
+@admin.register(Holiday)
+class HolidayAdmin(admin.ModelAdmin):
+    list_display = ("name", "organization", "kind", "start_date", "end_date")

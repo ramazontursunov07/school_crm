@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import registry_views as r
+from . import timetable_views as t
 from . import views as v
 
 O = "organizations/<int:org_id>/school/"
@@ -40,4 +41,16 @@ urlpatterns = [
     path(O + "admissions/<int:pk>/", r.AdmissionDetailView.as_view(), name="school-admission-detail"),
     path(O + "admissions/<int:pk>/status/", r.AdmissionStatusView.as_view(), name="school-admission-status"),
     path(O + "admissions/<int:pk>/enroll/", r.AdmissionEnrollView.as_view(), name="school-admission-enroll"),
+    path(O + "classrooms/", t.ClassroomListCreateView.as_view(), name="school-classroom-list"),
+    path(O + "classrooms/<int:pk>/", t.ClassroomDetailView.as_view(), name="school-classroom-detail"),
+    path(O + "bells/", t.BellListCreateView.as_view(), name="school-bell-list"),
+    path(O + "bells/generate/", t.BellGenerateView.as_view(), name="school-bell-generate"),
+    path(O + "bells/<int:pk>/", t.BellDetailView.as_view(), name="school-bell-detail"),
+    path(O + "timetable/", t.TimetableListCreateView.as_view(), name="school-timetable-list"),
+    path(O + "timetable/week/", t.TimetableWeekView.as_view(), name="school-timetable-week"),
+    path(O + "timetable/schedule/", t.ScheduleView.as_view(), name="school-timetable-schedule"),
+    path(O + "timetable/coverage/", t.CoverageView.as_view(), name="school-timetable-coverage"),
+    path(O + "timetable/<int:pk>/", t.TimetableDetailView.as_view(), name="school-timetable-detail"),
+    path(O + "holidays/", t.HolidayListCreateView.as_view(), name="school-holiday-list"),
+    path(O + "holidays/<int:pk>/", t.HolidayDetailView.as_view(), name="school-holiday-detail"),
 ]
