@@ -505,6 +505,7 @@ class SchoolGrade(models.Model):
     student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="grades")
     assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="grades")
     lesson = models.ForeignKey(SchoolLesson, null=True, blank=True, on_delete=models.SET_NULL, related_name="grades")
+    exam = models.ForeignKey("SchoolExam", null=True, blank=True, on_delete=models.SET_NULL, related_name="grades")
     kind = models.CharField(max_length=12, choices=SchoolGradeKind.choices, default=SchoolGradeKind.LESSON)
     date = models.DateField()
     value = models.DecimalField(max_digits=6, decimal_places=2)
@@ -524,4 +525,103 @@ class SchoolGrade(models.Model):
             models.UniqueConstraint(fields=["student", "assignment", "year"], condition=Q(kind="year_final"),
                                     name="one_year_final_per_student_assignment"),
             models.CheckConstraint(condition=Q(value__gte=0), name="school_grade_value_non_negative"),
+        ]
+
+
+class SchoolHomework(models.Model):
+    """Uy vazifasi: sinf + fan (biriktirish) uchun, topshirish muddati bilan."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.PROTECT, related_name="homework")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="homework")
+    lesson = models.ForeignKey(SchoolLesson, null=True, blank=True, on_delete=models.SET_NULL, related_name="homework")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, max_length=4000)
+    assigned_date = models.DateField()
+    due_date = models.DateField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-due_date", "-id"]
+        indexes = [models.Index(fields=["school_class", "due_date"], name="school_hw_class_due_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(due_date__gte=models.F("assigned_date")),
+                                   name="school_hw_due_after_assigned"),
+        ]
+
+
+class SchoolHomeworkStatus(models.TextChoices):
+    PENDING = "pending", "Kutilmoqda"
+    DONE = "done", "Topshirdi"
+    LATE = "late", "Kech topshirdi"
+    MISSING = "missing", "Topshirmadi"
+    EXCUSED = "excused", "Sababli"
+
+
+class SchoolHomeworkResult(models.Model):
+    homework = models.ForeignKey(SchoolHomework, on_delete=models.CASCADE, related_name="results")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="homework_results")
+    status = models.CharField(max_length=10, choices=SchoolHomeworkStatus.choices,
+                              default=SchoolHomeworkStatus.PENDING)
+    note = models.CharField(max_length=200, blank=True)
+    grade = models.OneToOneField(SchoolGrade, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    checked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    checked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["homework", "student"], name="one_homework_result_per_student"),
+        ]
+
+
+class SchoolExamKind(models.TextChoices):
+    TEST = "test", "Nazorat ishi"
+    MIDTERM = "midterm", "Oraliq imtihon"
+    FINAL = "final", "Yakuniy imtihon"
+
+
+class SchoolExam(models.Model):
+    """Nazorat ishi yoki imtihon: sinf + fan, sana (ixtiyoriy dars vaqti/xona)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.PROTECT, related_name="exams")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="exams")
+    kind = models.CharField(max_length=10, choices=SchoolExamKind.choices, default=SchoolExamKind.TEST)
+    title = models.CharField(max_length=200)
+    date = models.DateField()
+    period = models.ForeignKey(BellPeriod, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    duration_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+        indexes = [models.Index(fields=["school_class", "date"], name="school_exam_class_date_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(duration_minutes__isnull=True) | Q(duration_minutes__gte=1),
+                                   name="school_exam_duration_positive"),
+        ]
+
+
+class SchoolExamResultStatus(models.TextChoices):
+    GRADED = "graded", "Baholandi"
+    ABSENT = "absent", "Qatnashmadi"
+    EXCUSED = "excused", "Sababli"
+
+
+class SchoolExamResult(models.Model):
+    exam = models.ForeignKey(SchoolExam, on_delete=models.CASCADE, related_name="results")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="exam_results")
+    status = models.CharField(max_length=10, choices=SchoolExamResultStatus.choices)
+    grade = models.OneToOneField(SchoolGrade, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    comment = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["exam", "student"], name="one_exam_result_per_student"),
         ]

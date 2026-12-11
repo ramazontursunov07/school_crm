@@ -28,7 +28,6 @@ from .journal_serializers import (
 )
 from .models import (
     AcademicYear,
-    ClassEnrollment,
     SchoolClass,
     SchoolGrade,
     SchoolLesson,

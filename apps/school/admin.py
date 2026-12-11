@@ -11,7 +11,9 @@ from .models import (
     Holiday,
     SchoolAttendance,
     SchoolClass,
+    SchoolExam,
     SchoolGrade,
+    SchoolHomework,
     SchoolLesson,
     SchoolSettings,
     SchoolStudent,
@@ -120,3 +122,13 @@ class SchoolAttendanceAdmin(admin.ModelAdmin):
 @admin.register(SchoolGrade)
 class SchoolGradeAdmin(admin.ModelAdmin):
     list_display = ("student", "assignment", "kind", "value", "date")
+
+
+@admin.register(SchoolHomework)
+class SchoolHomeworkAdmin(admin.ModelAdmin):
+    list_display = ("title", "school_class", "due_date")
+
+
+@admin.register(SchoolExam)
+class SchoolExamAdmin(admin.ModelAdmin):
+    list_display = ("title", "school_class", "kind", "date")

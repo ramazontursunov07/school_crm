@@ -113,4 +113,25 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - **Cheklovlar:** davomat/baho tahrirlash muddati chegarasi yo'q (keyin sozlamaga chiqariladi); sababsiz kelmaganlik haqida ota-onaga xabar 8-bosqichda; uy vazifasi va imtihon
   jadvali 6-bosqichda; baholar o'rtachasi oddiy (vaznsiz); o'tish balli bo'yicha «qoniqarsiz» belgisi hozircha hisoblanmaydi.
 - Testlar: jami 945 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 6-qadam: uy vazifalari va imtihonlar
+
+- **Uy vazifasi** (`school/homework/`): sinf+fan (biriktirish) uchun sarlavha, tavsif, berilgan sana (standart — bugun), topshirish muddati (berilgan sanadan oldin bo'lmaydi,
+  o'quv yili ichida), ixtiyoriy bog'langan dars. `PATCH` — sarlavha/tavsif/muddat; natijasi kiritilgan vazifani o'chirib bo'lmaydi (`homework_has_results`).
+  `homework/<id>/results/`: `GET` — sinf ro'yxati va holatlari; `PUT` — `records` (topshirdi / kech topshirdi / topshirmadi / sababli / kutilmoqda + izoh) va/yoki `default_status`
+  (faqat hali belgilanmaganlarga). Yozuvga `value`/`letter` berilsa, **jurnaldagi baho** (`uy vazifasi` turi) yaratiladi va vazifa natijasiga bog'lanadi; qayta baholash o'sha bahoni
+  yangilaydi (ikkinchisi paydo bo'lmaydi). `students/<id>/homework/?status=` — o'quvchi sinfidagi vazifalar va uning holati/bahosi (ota-ona/mobil uchun).
+- **Imtihonlar** (`school/exams/`): tur — nazorat ishi / oraliq / yakuniy imtihon; sana, ixtiyoriy dars vaqti, xona, davomiyligi. Bir sinfda bir kunda **bitta** oraliq yoki yakuniy
+  imtihon yoki ko'pi bilan **ikkita** nazorat ishi (`exam_day_busy`); bayram kuniga qo'yib bo'lmaydi (`holiday`). Natijalari kiritilgan imtihonning sanasi/turini o'zgartirib
+  yoki o'chirib bo'lmaydi (`exam_has_results`).
+- **Natijalar** (`exams/<id>/results/`): `GET` — imtihon kunidagi sinf tarkibi; `PUT` — har o'quvchi uchun `graded` (baho majburiy, shkalaga mos), `absent` yoki `excused`. Baho jurnalning umumiy
+  baholariga yoziladi (nazorat ishi → `test`, oraliq/yakuniy → `exam`; davr sanadan aniqlanadi), imtihonga bog'lanadi va fan jurnali/o'quvchi hisobotida ko'rinadi. Baholangan o'quvchi
+  keyin `absent`/`excused` qilinsa, uning bahosi o'chadi. O'tmagan (kelajakdagi) imtihonga natija kiritib bo'lmaydi (`exam_not_held`).
+- **Ruxsatlar:** yozish `school.journal` (o'qituvchi faqat o'z fanida — `403 not_your_lesson`), ko'rish `school.view` (hisobchi ham). Yozish obunani talab qiladi.
+- **Bog'lanishlar:** uy vazifasi/imtihoni bor biriktirishni olib tashlab, sinfni o'chirib yoki yilini o'zgartirib bo'lmaydi.
+- **Parallel xavfsizlik:** imtihon yaratish tashkilot qulfi ostida (bir kunda ikkita yakuniy imtihon yoki uchta nazorat paydo bo'lmaydi); vazifa va imtihon natijalari qator qulfi va
+  noyoblik cheklovlari bilan himoyalangan — parallel testlarda tekshirilgan.
+- **Cheklovlar:** fayl biriktirish (rasm/PDF) 9-bosqichdagi fayl saqlash bilan qo'shiladi; bitta kunda sinfga beriladigan vazifalar soni cheklanmagan; imtihon jadvali bo'yicha
+  o'qituvchi/xona to'qnashuvi tekshirilmaydi (xona faqat belgi sifatida); ota-onaga vazifa/baho haqida xabar 8-bosqichda.
+- Testlar: jami 970 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

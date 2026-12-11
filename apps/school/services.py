@@ -317,7 +317,7 @@ def update_class(*, school_class, user, data, request=None):
     if data.get("capacity") is not None and data["capacity"] < enrolled:
         raise SchoolConflict("capacity_below_students",
                              f"Sinfda {enrolled} ta o'quvchi bor, sig'im bundan kam bo'lmasin.")
-    if "year" in data and data["year"].pk != obj.year_id and obj.lessons.exists():
+    if "year" in data and data["year"].pk != obj.year_id and (obj.lessons.exists() or obj.homework.exists() or obj.exams.exists()):
         raise SchoolConflict("class_has_lessons", "Jurnal darslari bor sinfning o'quv yilini o'zgartirib bo'lmaydi.")
     if "year" in data and data["year"].pk != obj.year_id and TimetableEntry.objects.filter(school_class=obj).exists():
         raise SchoolConflict("class_has_timetable", "Dars jadvali bor sinfning o'quv yilini o'zgartirib bo'lmaydi.")
@@ -341,7 +341,7 @@ def delete_class(*, school_class, user, request=None):
         raise SchoolConflict("class_has_students", "O'quvchilar tarixi bor sinfni o'chirib bo'lmaydi. Uni nofaol qiling.")
     log_action(action="school_class.deleted", organization=org, actor=user, target=school_class,
                metadata={"name": school_class.name}, request=request)
-    if school_class.lessons.exists():
+    if school_class.lessons.exists() or school_class.homework.exists() or school_class.exams.exists():
         raise SchoolConflict("class_has_lessons", "Jurnal darslari bor sinfni o'chirib bo'lmaydi. Uni nofaol qiling.")
     TimetableEntry.objects.filter(school_class=school_class).delete()
     school_class.delete()
@@ -495,7 +495,7 @@ def remove_assignment(*, assignment, user, request=None):
     assignment = TeachingAssignment.objects.select_related("school_class", "subject").get(pk=assignment.pk)
     if TimetableEntry.objects.filter(assignment=assignment).exists():
         raise SchoolConflict("assignment_has_timetable", "Fan dars jadvalida turibdi. Avval jadvaldan olib tashlang.")
-    if assignment.lessons.exists() or assignment.grades.exists():
+    if assignment.lessons.exists() or assignment.grades.exists() or assignment.homework.exists() or assignment.exams.exists():
         raise SchoolConflict("assignment_has_journal", "Jurnalda darslari yoki baholari bor biriktirishni olib tashlab bo'lmaydi.")
     log_action(action="assignment.removed", organization=org, actor=user, target=assignment,
                metadata={"class": assignment.school_class.name, "subject": assignment.subject.name}, request=request)

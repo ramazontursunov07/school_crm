@@ -25,14 +25,11 @@ from .models import (
     Holiday,
     JournalLessonStatus,
     SchoolAttendance,
-    SchoolAttendanceStatus,
-    SchoolClass,
     SchoolGrade,
     SchoolGradeKind,
     SchoolLesson,
     TeachingAssignment,
     Term,
-    TimetableEntry,
 )
 from .services import SchoolConflict, _changes, _lock_org, get_settings
 from .timetable import schedule_range
@@ -287,7 +284,7 @@ def _check_student_in_class(student, school_class, d):
 
 @transaction.atomic
 def add_grade(*, organization, user, role, assignment, student, kind, date, value=None, letter=None, term=None,
-              lesson=None, comment="", request=None):
+              lesson=None, exam=None, comment="", request=None):
     org = organization
     a = TeachingAssignment.objects.select_related("school_class__year", "subject").filter(
         organization=org, pk=getattr(assignment, "pk", assignment)).first()
@@ -310,6 +307,8 @@ def add_grade(*, organization, user, role, assignment, student, kind, date, valu
             raise SchoolConflict("lesson_cancelled", "Bekor qilingan darsga baho qo'yib bo'lmaydi.")
         if lesson.date != date:
             raise ValidationError({"date": ["Baho sanasi dars sanasi bilan bir xil bo'lishi kerak."]})
+    if exam is not None and (exam.organization_id != org.pk or exam.assignment_id != a.pk):
+        raise ValidationError({"exam": ["Imtihon bu fan/sinfga tegishli emas."]})
     if kind == SchoolGradeKind.TERM_FINAL:
         if term is None or term.year_id != year.pk:
             raise ValidationError({"term": ["Chorak/davr bahosi uchun shu o'quv yilining davrini tanlang."]})
@@ -320,7 +319,7 @@ def add_grade(*, organization, user, role, assignment, student, kind, date, valu
     try:
         with transaction.atomic():
             obj = SchoolGrade.objects.create(
-                organization=org, year=year, term=term, student=student, assignment=a, lesson=lesson, kind=kind,
+                organization=org, year=year, term=term, student=student, assignment=a, lesson=lesson, exam=exam, kind=kind,
                 date=date, value=value, label=label, comment=comment, graded_by=user)
     except IntegrityError:
         raise SchoolConflict("final_exists", "Bu o'quvchi va fan uchun yakuniy baho allaqachon qo'yilgan.")

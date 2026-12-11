@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import homework_views as h
 from . import journal_views as j
 from . import registry_views as r
 from . import timetable_views as t
@@ -63,4 +64,11 @@ urlpatterns = [
     path(O + "grades/<int:pk>/", j.GradeDetailView.as_view(), name="school-grade-detail"),
     path(O + "journal/", j.JournalView.as_view(), name="school-journal"),
     path(O + "students/<int:pk>/report/", j.StudentReportView.as_view(), name="school-student-report"),
+    path(O + "homework/", h.HomeworkListCreateView.as_view(), name="school-homework-list"),
+    path(O + "homework/<int:pk>/", h.HomeworkDetailView.as_view(), name="school-homework-detail"),
+    path(O + "homework/<int:pk>/results/", h.HomeworkResultsView.as_view(), name="school-homework-results"),
+    path(O + "students/<int:pk>/homework/", h.StudentHomeworkView.as_view(), name="school-student-homework"),
+    path(O + "exams/", h.ExamListCreateView.as_view(), name="school-exam-list"),
+    path(O + "exams/<int:pk>/", h.ExamDetailView.as_view(), name="school-exam-detail"),
+    path(O + "exams/<int:pk>/results/", h.ExamResultsView.as_view(), name="school-exam-results"),
 ]
