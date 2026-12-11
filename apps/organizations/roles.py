@@ -70,6 +70,7 @@ REPORT_VIEW = "report.view"
 SCHOOL_VIEW = "school.view"
 SCHOOL_MANAGE = "school.manage"
 SCHOOL_SETTINGS = "school.settings"
+SCHOOL_JOURNAL = "school.journal"
 ADMISSION_VIEW = "admission.view"
 ADMISSION_MANAGE = "admission.manage"
 
@@ -121,6 +122,7 @@ _ALL = frozenset(
         SCHOOL_VIEW,
         SCHOOL_MANAGE,
         SCHOOL_SETTINGS,
+        SCHOOL_JOURNAL,
         ADMISSION_VIEW,
         ADMISSION_MANAGE,
     }
@@ -161,6 +163,7 @@ ROLE_PERMISSIONS = {
         REPORT_VIEW,
         SCHOOL_VIEW,
         SCHOOL_MANAGE,
+        SCHOOL_JOURNAL,
         ADMISSION_VIEW,
         ADMISSION_MANAGE,
     },
@@ -172,7 +175,7 @@ ROLE_PERMISSIONS = {
     # O'qituvchi faqat o'z guruhlarini ko'radi (view'larda cheklanadi).
     Role.TEACHER: _READ_ONLY
     | {COURSE_VIEW, GROUP_VIEW, ROOM_VIEW, SCHEDULE_VIEW, ATTENDANCE_VIEW, ATTENDANCE_MARK, SCHOOL_VIEW,
-       ACADEMIC_VIEW, ACADEMIC_MANAGE},
+       SCHOOL_JOURNAL, ACADEMIC_VIEW, ACADEMIC_MANAGE},
 }
 
 

@@ -189,6 +189,7 @@ SPECTACULAR_SETTINGS = {
         "GenderEnum": "apps.school.models.Gender",
         "ClassroomKindEnum": "apps.school.models.ClassroomKind",
         "HolidayKindEnum": "apps.school.models.HolidayKind",
+        "SchoolGradeKindEnum": "apps.school.models.SchoolGradeKind",
     },
     "SERVE_PERMISSIONS": [
         "rest_framework.permissions.AllowAny"

@@ -9,7 +9,10 @@ from .models import (
     CurriculumItem,
     GradeLevel,
     Holiday,
+    SchoolAttendance,
     SchoolClass,
+    SchoolGrade,
+    SchoolLesson,
     SchoolSettings,
     SchoolStudent,
     Subject,
@@ -101,3 +104,19 @@ class TimetableEntryAdmin(admin.ModelAdmin):
 @admin.register(Holiday)
 class HolidayAdmin(admin.ModelAdmin):
     list_display = ("name", "organization", "kind", "start_date", "end_date")
+
+
+@admin.register(SchoolLesson)
+class SchoolLessonAdmin(admin.ModelAdmin):
+    list_display = ("school_class", "assignment", "date", "period", "status")
+    list_filter = ("status",)
+
+
+@admin.register(SchoolAttendance)
+class SchoolAttendanceAdmin(admin.ModelAdmin):
+    list_display = ("lesson", "student", "status")
+
+
+@admin.register(SchoolGrade)
+class SchoolGradeAdmin(admin.ModelAdmin):
+    list_display = ("student", "assignment", "kind", "value", "date")

@@ -86,4 +86,31 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
   yaratiladi; xona sig'imi va sinf o'quvchilari soni solishtirilmaydi; o'qituvchining maksimal kunlik/haftalik yuklamasi chegarasi yo'q.
 - Testlar: jami 913 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza (3-qadamdagi `StudentGuardian`/`Enrollment`/`EnrollInput` schema
   nom to'qnashuvlari ham tuzatildi: `SchoolStudentGuardianSerializer`, `SchoolEnrollmentSerializer`, `SchoolEnrollInputSerializer`).
+-
+
+## 5-qadam: elektron jurnal — darslar, davomat, baholar
+
+- **Darslar** (`school/lessons/`): aniq sanali dars. `POST lessons/generate/` (`from_date`, `to_date` ≤ 62 kun, ixtiyoriy `school_class`) haftalik jadvaldan darslar
+  yaratadi: bayramlar va o'quv yili tashqarisi o'tkazib yuboriladi, takroriy chaqiruv xavfsiz (mavjudlariga tegmaydi). `POST lessons/` — jadvaldan tashqari qo'shimcha dars
+  (`lesson_exists`, `teacher_busy`, bayram kuni `holiday`). `PATCH lessons/<id>/` — mavzu, holat (rejalashtirilgan/o'tkazilgan/bekor), xona; **almashtiruvchi o'qituvchi**
+  (`teacher`) faqat boshqaruvchi tomonidan belgilanadi; dars o'tgach `teacher` haqiqatda o'tkazgan o'qituvchi bo'lib qoladi (`is_substitute`). Davomat/bahosi bor darsni
+  bekor qilish yoki o'chirish mumkin emas (`lesson_has_records`).
+- **Davomat** (`lessons/<id>/attendance/`): `GET` — sana bo'yicha sinf ro'yxati (ro'yxatga olish tarixiga ko'ra: keyin kelgan/ertaroq chiqqan o'quvchi chiqmaydi) va holatlari;
+  `PUT` — `records` (keldi/kelmadi/kechikdi/sababli + izoh) va/yoki `default_status` (faqat hali belgilanmaganlarga). Qayta yuborish yangilaydi. Birinchi belgilashda dars
+  «o'tkazilgan» bo'ladi. Kelajakdagi (`lesson_in_future`) va bekor qilingan (`lesson_cancelled`) darsga yozib bo'lmaydi. `attendance/summary/?school_class=&from=&to=` — sinf bo'yicha
+  holatlar soni va qatnashish foizi (keldi+kechikdi; bekor darslar hisobga olinmaydi).
+- **Baholar** (`school/grades/`): shkala maktab sozlamasidan (5/10/100 ballik — butun son, chegara bilan; harfli A–F → GPA, `label` harf). Turlari: dars, uy vazifasi, nazorat,
+  imtihon, **chorak/davr bahosi** (davr majburiy, har o'quvchi+fan+davrga bitta) va **yillik baho** (bitta). Davr oddiy bahoda sanadan avtomatik aniqlanadi. Tekshiruvlar:
+  o'quvchi shu sanada sinfda bo'lishi, sana o'quv yili ichida va kelajakda emas (`date_in_future`), bog'langan dars shu fan/sana bo'lishi. `PATCH`/`DELETE` — o'zgartirish, hammasi auditda
+  (eski va yangi qiymat).
+- **Ko'rinishlar:** `journal/?assignment=&term=|from=&to=` — fan jurnali (darslar × o'quvchilar: davomat, baholar, o'rtacha; o'rtachaga yakuniy baholar kirmaydi);
+  `students/<id>/report/?year=&term=` — o'quvchi hisoboti: fanlar bo'yicha baholar, o'rtachalar, chorak/yillik baholar va davomat soni (ota-ona/mobil ilova uchun asos).
+- **Ruxsatlar:** yangi `school.journal` (egasi, direktor, administrator, o'qituvchi). **O'qituvchi faqat o'z fani/darsida** yoza oladi (o'zgalar — `403 not_your_lesson`),
+  almashtirilgan dars esa almashtiruvchiniki. Hisobchi faqat ko'radi. Yozish obunani talab qiladi.
+- **Boshqa qadamlar bilan bog'lanish:** jurnalda darsi/bahosi bor biriktirishni olib tashlab (`assignment_has_journal`), sinfni o'chirib yoki yilini o'zgartirib (`class_has_lessons`),
+  qo'ng'iroq darsini o'chirib (`period_in_use`) bo'lmaydi. Jadvaldagi keyingi o'zgarishlar allaqachon yaratilgan darslarga ta'sir qilmaydi.
+- **Parallel xavfsizlik:** dars qatori qulflanadi (davomat), yakuniy baholar bazadagi noyoblik bilan himoyalangan, dars yaratish tashkilot qulfi ostida — parallel testlarda tekshirilgan.
+- **Cheklovlar:** davomat/baho tahrirlash muddati chegarasi yo'q (keyin sozlamaga chiqariladi); sababsiz kelmaganlik haqida ota-onaga xabar 8-bosqichda; uy vazifasi va imtihon
+  jadvali 6-bosqichda; baholar o'rtachasi oddiy (vaznsiz); o'tish balli bo'yicha «qoniqarsiz» belgisi hozircha hisoblanmaydi.
+- Testlar: jami 945 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

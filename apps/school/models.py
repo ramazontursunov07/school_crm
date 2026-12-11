@@ -426,3 +426,102 @@ class Holiday(models.Model):
             models.CheckConstraint(condition=Q(end_date__gte=models.F("start_date")), name="holiday_dates_ordered"),
             models.UniqueConstraint(_f.Lower("name"), "organization", "start_date", name="unique_holiday_per_start"),
         ]
+
+
+class JournalLessonStatus(models.TextChoices):
+    SCHEDULED = "scheduled", "Rejalashtirilgan"
+    HELD = "held", "O'tkazilgan"
+    CANCELLED = "cancelled", "Bekor qilingan"
+
+
+class SchoolLesson(models.Model):
+    """Elektron jurnaldagi aniq sanali dars. Haftalik jadvaldan yaratiladi yoki qo'shimcha dars sifatida qo'shiladi.
+
+    `teacher` — darsni haqiqatda o'tkazgan o'qituvchi (almashtirilsa, biriktirilgandan farq qiladi).
+    """
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    school_class = models.ForeignKey(SchoolClass, on_delete=models.PROTECT, related_name="lessons")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="lessons")
+    entry = models.ForeignKey(TimetableEntry, null=True, blank=True, on_delete=models.SET_NULL, related_name="lessons")
+    date = models.DateField()
+    period = models.ForeignKey(BellPeriod, on_delete=models.PROTECT, related_name="lessons")
+    classroom = models.ForeignKey(Classroom, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    status = models.CharField(max_length=10, choices=JournalLessonStatus.choices,
+                              default=JournalLessonStatus.SCHEDULED)
+    topic = models.CharField(max_length=300, blank=True)
+    cancel_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "period__number", "id"]
+        indexes = [models.Index(fields=["school_class", "date"], name="school_lesson_class_date_idx"),
+                   models.Index(fields=["assignment", "date"], name="school_lesson_assign_date_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["school_class", "date", "period"], name="one_lesson_per_class_date_period"),
+        ]
+
+
+class SchoolAttendanceStatus(models.TextChoices):
+    PRESENT = "present", "Keldi"
+    ABSENT = "absent", "Kelmadi"
+    LATE = "late", "Kechikdi"
+    EXCUSED = "excused", "Sababli"
+
+
+class SchoolAttendance(models.Model):
+    lesson = models.ForeignKey(SchoolLesson, on_delete=models.CASCADE, related_name="attendance")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="attendance")
+    status = models.CharField(max_length=10, choices=SchoolAttendanceStatus.choices)
+    note = models.CharField(max_length=200, blank=True)
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    marked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["lesson_id", "student__last_name", "student__first_name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["lesson", "student"], name="school_one_attendance_per_lesson_student"),
+        ]
+
+
+class SchoolGradeKind(models.TextChoices):
+    LESSON = "lesson", "Dars bahosi"
+    HOMEWORK = "homework", "Uy vazifasi"
+    TEST = "test", "Nazorat ishi"
+    EXAM = "exam", "Imtihon"
+    TERM_FINAL = "term_final", "Chorak/davr bahosi"
+    YEAR_FINAL = "year_final", "Yillik baho"
+
+
+class SchoolGrade(models.Model):
+    """O'quvchining fandan bahosi. `value` — shkala qiymati (harfli shkalada GPA), `label` — harf."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="+")
+    term = models.ForeignKey(Term, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="grades")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="grades")
+    lesson = models.ForeignKey(SchoolLesson, null=True, blank=True, on_delete=models.SET_NULL, related_name="grades")
+    kind = models.CharField(max_length=12, choices=SchoolGradeKind.choices, default=SchoolGradeKind.LESSON)
+    date = models.DateField()
+    value = models.DecimalField(max_digits=6, decimal_places=2)
+    label = models.CharField(max_length=2, blank=True)
+    comment = models.CharField(max_length=300, blank=True)
+    graded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+        indexes = [models.Index(fields=["student", "assignment"], name="school_grade_stud_assign_idx"),
+                   models.Index(fields=["assignment", "date"], name="school_grade_assign_date_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "assignment", "term"], condition=Q(kind="term_final"),
+                                    name="one_term_final_per_student_assignment"),
+            models.UniqueConstraint(fields=["student", "assignment", "year"], condition=Q(kind="year_final"),
+                                    name="one_year_final_per_student_assignment"),
+            models.CheckConstraint(condition=Q(value__gte=0), name="school_grade_value_non_negative"),
+        ]

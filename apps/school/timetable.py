@@ -130,8 +130,8 @@ def update_period(*, period, user, data, request=None):
 @transaction.atomic
 def delete_period(*, period, user, request=None):
     org = _lock_org(period.organization)
-    if TimetableEntry.objects.filter(period=period).exists():
-        raise SchoolConflict("period_in_use", "Jadvalda ishlatilgan darsni o'chirib bo'lmaydi.")
+    if TimetableEntry.objects.filter(period=period).exists() or period.lessons.exists():
+        raise SchoolConflict("period_in_use", "Jadvalda yoki jurnalda ishlatilgan darsni o'chirib bo'lmaydi.")
     log_action(action="bell_period.deleted", organization=org, actor=user, target=period,
                metadata={"number": period.number}, request=request)
     period.delete()
