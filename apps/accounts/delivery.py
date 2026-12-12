@@ -1,9 +1,11 @@
-"""Kodlarni yuborish. Email Django orqali; SMS provayderi 8-bosqichda ulanadi."""
+"""Kodlarni yuborish. Email Django orqali; SMS — `apps.notifications.sms` provayderi (SMS_PROVIDER)."""
 
 import logging
 
 from django.conf import settings
 from django.core.mail import send_mail
+
+from apps.notifications import sms
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,13 @@ def _send_sms(phone, code):
         # Kod logga (logger) emas, to'g'ridan-to'g'ri konsolga chiqadi: log fayllariga tushmaydi.
         print(f"[SMS sinov] {phone}: {_message(code)}", flush=True)  # noqa: T201
         return True
-    # TODO(8-bosqich): SMS provayderi. Kod hech qachon logga yozilmaydi.
-    logger.error("SMS provayderi ulanmagan, kod yuborilmadi (%s).", _mask(phone))
-    return False
+    # Kod hech qachon logga yozilmaydi (faqat maskalangan telefon va xato turi).
+    try:
+        sms.send_sms(phone, _message(code))
+    except sms.SmsDisabled:
+        logger.error("SMS provayderi ulanmagan, kod yuborilmadi (%s).", _mask(phone))
+        return False
+    except sms.SmsError:
+        logger.error("SMS kodini yuborib bo'lmadi (%s).", _mask(phone))
+        return False
+    return True

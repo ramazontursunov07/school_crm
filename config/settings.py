@@ -205,6 +205,13 @@ SPECTACULAR_SETTINGS = {
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "apps.core.log_safety.SafeConsoleEmailBackend")
 # Faqat lokal ishlab chiqishda (DEBUG=True) SMS kodini konsolga chiqarish.
 SHOW_CODES_IN_CONSOLE = os.getenv("SHOW_CODES_IN_CONSOLE", "False") == "True"
+# SMS provayderi: "eskiz" yoki bo'sh (o'chiq). Bo'sh bo'lsa telefonga kod yuborilmaydi (503).
+SMS_PROVIDER = os.getenv("SMS_PROVIDER", "")
+ESKIZ_EMAIL = os.getenv("ESKIZ_EMAIL", "")
+ESKIZ_PASSWORD = os.getenv("ESKIZ_PASSWORD", "")
+ESKIZ_FROM = os.getenv("ESKIZ_FROM", "4546")
+SMS_TIMEOUT = int(os.getenv("SMS_TIMEOUT", "10"))
+SMS_DEFAULT_COUNTRY_CODE = os.getenv("SMS_DEFAULT_COUNTRY_CODE", "998")
 EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "25"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
