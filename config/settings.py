@@ -228,7 +228,7 @@ REDIS_URL = os.getenv("REDIS_URL", "")
 if REDIS_URL and "test" not in sys.argv:
     CACHES = {
         "default": {
-            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "BACKEND": "apps.core.cache.ResilientRedisCache",  # Redis o'chsa jarayon xotirasiga o'tadi
             "LOCATION": REDIS_URL,
             "KEY_PREFIX": "school_crm",
             "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},

@@ -13,3 +13,6 @@ PROJ=/srv/school_crm
 
 # Sinov muddati tugaganlarni yopish: har soat
 5 * * * *   cd $PROJ && docker compose exec -T web python manage.py expire_trials >> logs/cron.log 2>&1
+
+# Redis ishlayaptimi: har 5 daqiqa (ishlamasa xato logs/cron.log ga yoziladi)
+*/5 * * * * cd $PROJ && docker compose exec -T web python manage.py check_cache >> logs/cron.log 2>&1
