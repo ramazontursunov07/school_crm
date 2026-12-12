@@ -58,4 +58,3 @@
 - **Cheklovlar:** o'quv markazi (CRM) o'quvchilari uchun bu kirish yo'q; kod ota-onaga qo'lda (qog'ozda/og'zaki) beriladi, SMS bilan yuborilmaydi; baho/jadval bo'yicha push xabar yo'q;
   bog'langan akkaunt tashkilotdan chiqib ketgan o'quvchida ham tarixni ko'radi (o'quvchi «chiqib ketgan» bo'lsa); kodni bir marta ko'rsatish — yo'qolsa yangisini berish kerak.
 - Testlar: jami 1071 ta, hammasi o'tdi (17 tasi yangi: `tests/school/test_portal.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
-- 

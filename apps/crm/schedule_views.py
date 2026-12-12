@@ -36,7 +36,10 @@ def _parse_date(params, name):
     raw = params.get(name)
     if not raw:
         return None
-    value = parse_date(raw)
+    try:
+        value = parse_date(raw)
+    except ValueError:  # 2026-13-45: ko'rinishi to'g'ri, lekin bunday sana yo'q
+        value = None
     if value is None:
         raise ValidationError({name: ["Sana YYYY-MM-DD ko'rinishida bo'lishi kerak."]})
     return value
