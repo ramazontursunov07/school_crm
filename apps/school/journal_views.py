@@ -58,7 +58,7 @@ def _date(params, name, default=None):
 def _lessons(org):
     return SchoolLesson.objects.filter(organization=org).select_related(
         "school_class__level", "assignment__subject", "period", "classroom", "teacher").annotate(
-        attendance_marked=Count("attendance"))
+        attendance_marked=Count("attendance")).order_by("date", "period__number", "id")
 
 
 def _grades(org):
