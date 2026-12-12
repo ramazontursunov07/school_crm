@@ -23,12 +23,12 @@ from .salary_serializers import (
     parse_month,
 )
 from .schedule_views import _parse_date
-from .views import CrmMixin
+from .views import PayrollMixin
 
 User = get_user_model()
 
 
-class SchemeListCreateView(CrmMixin, generics.ListCreateAPIView):
+class SchemeListCreateView(PayrollMixin, generics.ListCreateAPIView):
     serializer_class = SchemeSerializer
     permission_map = {"GET": roles.SALARY_VIEW, "POST": roles.SALARY_MANAGE}
 
@@ -48,7 +48,7 @@ class SchemeListCreateView(CrmMixin, generics.ListCreateAPIView):
             data=dict(serializer.validated_data), request=self.request)
 
 
-class SchemeDetailView(CrmMixin, generics.RetrieveDestroyAPIView):
+class SchemeDetailView(PayrollMixin, generics.RetrieveDestroyAPIView):
     serializer_class = SchemeSerializer
     permission_map = {"GET": roles.SALARY_VIEW, "DELETE": roles.SALARY_MANAGE}
 
@@ -59,7 +59,7 @@ class SchemeDetailView(CrmMixin, generics.RetrieveDestroyAPIView):
         salary.delete_scheme(scheme=instance, user=self.request.user, request=self.request)
 
 
-class SheetListView(CrmMixin, generics.ListAPIView):
+class SheetListView(PayrollMixin, generics.ListAPIView):
     serializer_class = SheetSerializer
     permission_map = {"GET": roles.SALARY_VIEW}
 
@@ -80,7 +80,7 @@ class SheetListView(CrmMixin, generics.ListAPIView):
         return super().get(request, *args, **kwargs)
 
 
-class SheetGenerateView(CrmMixin, APIView):
+class SheetGenerateView(PayrollMixin, APIView):
     http_method_names = ["post", "options"]
     permission_map = {"POST": roles.SALARY_MANAGE}
 
@@ -94,7 +94,7 @@ class SheetGenerateView(CrmMixin, APIView):
         return Response(result)
 
 
-class SheetDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
+class SheetDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
     serializer_class = SheetSerializer
     http_method_names = ["get", "patch", "head", "options"]
     permission_map = {"GET": roles.SALARY_VIEW, "PATCH": roles.SALARY_MANAGE}
@@ -111,7 +111,7 @@ class SheetDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
         return Response(SheetSerializer(self.get_queryset().get(pk=sheet.pk)).data)
 
 
-class SheetApproveView(CrmMixin, APIView):
+class SheetApproveView(PayrollMixin, APIView):
     http_method_names = ["post", "options"]
     permission_map = {"POST": roles.SALARY_MANAGE}
 
@@ -122,7 +122,7 @@ class SheetApproveView(CrmMixin, APIView):
         return Response(SheetSerializer(SalarySheet.objects.select_related("user").get(pk=pk)).data)
 
 
-class SalaryPaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
+class SalaryPaymentListCreateView(PayrollMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.SALARY_VIEW, "POST": roles.SALARY_MANAGE}
 
     def get_serializer_class(self):
@@ -163,7 +163,7 @@ class SalaryPaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
-class SalaryPaymentVoidView(CrmMixin, APIView):
+class SalaryPaymentVoidView(PayrollMixin, APIView):
     http_method_names = ["post", "options"]
     permission_map = {"POST": roles.SALARY_MANAGE}
 
@@ -176,7 +176,7 @@ class SalaryPaymentVoidView(CrmMixin, APIView):
         return Response(SalaryPaymentSerializer(SalaryPayment.objects.select_related("user").get(pk=pk)).data)
 
 
-class SalaryBalancesView(CrmMixin, APIView):
+class SalaryBalancesView(PayrollMixin, APIView):
     http_method_names = ["get", "head", "options"]
     permission_map = {"GET": roles.SALARY_VIEW}
 
@@ -185,7 +185,7 @@ class SalaryBalancesView(CrmMixin, APIView):
         return Response(SalaryBalanceSerializer(salary.balances(self.organization), many=True).data)
 
 
-class MySalaryView(CrmMixin, APIView):
+class MySalaryView(PayrollMixin, APIView):
     """Xodim o'z ish haqini ko'radi: faqat tasdiqlangan hisob-kitoblar va o'z to'lovlari."""
 
     http_method_names = ["get", "head", "options"]

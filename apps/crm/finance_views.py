@@ -22,7 +22,7 @@ from .finance_serializers import (
 )
 from .models import Expense, ExpenseCategory, PayMethod, RecordStatus, Student, TuitionPayment
 from .schedule_views import _parse_date
-from .views import CrmMixin
+from .views import CrmMixin, PayrollMixin
 
 MAX_SUMMARY_DAYS = 366
 
@@ -103,7 +103,7 @@ class PaymentVoidView(CrmMixin, APIView):
 # --- Xarajatlar ------------------------------------------------------------------
 
 
-class ExpenseListCreateView(CrmMixin, generics.ListCreateAPIView):
+class ExpenseListCreateView(PayrollMixin, generics.ListCreateAPIView):
     serializer_class = ExpenseSerializer
     permission_map = {"GET": roles.EXPENSE_VIEW, "POST": roles.EXPENSE_MANAGE}
 
@@ -130,7 +130,7 @@ class ExpenseListCreateView(CrmMixin, generics.ListCreateAPIView):
             data=dict(serializer.validated_data), request=self.request)
 
 
-class ExpenseDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
+class ExpenseDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
     serializer_class = ExpenseSerializer
     http_method_names = ["get", "patch", "head", "options"]
     permission_map = {"GET": roles.EXPENSE_VIEW, "PATCH": roles.EXPENSE_MANAGE}
@@ -147,7 +147,7 @@ class ExpenseDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
         return Response(ExpenseSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
 
 
-class ExpenseVoidView(CrmMixin, APIView):
+class ExpenseVoidView(PayrollMixin, APIView):
     http_method_names = ["post", "options"]
     permission_map = {"POST": roles.EXPENSE_MANAGE}
 

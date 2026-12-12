@@ -735,4 +735,30 @@ class SchoolPayment(models.Model):
             models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
                                    name="school_pay_voided_has_time"),
         ]
-        
+
+
+class EmploymentType(models.TextChoices):
+    FULL_TIME = "full_time", "To'liq stavka"
+    PART_TIME = "part_time", "Yarim stavka / soatbay"
+    CONTRACT = "contract", "Shartnoma asosida"
+
+
+class StaffProfile(models.Model):
+    """Xodimning maktabdagi kadrlar ma'lumoti. Rol va faollik `Membership` da; bu yerda lavozim, ish turi, qabul sanasi.
+
+    Profil keyin ham o'chirilmaydi (xodim nofaol bo'lsa ham tarix qoladi)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="staff_profiles")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    position = models.CharField("lavozim", max_length=100, blank=True)
+    employment_type = models.CharField(max_length=10, choices=EmploymentType.choices, default=EmploymentType.FULL_TIME)
+    hired_on = models.DateField("ishga qabul sanasi", null=True, blank=True)
+    qualification = models.CharField("malaka / toifa", max_length=200, blank=True)
+    note = models.TextField("izoh", blank=True, max_length=2000)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "user"], name="one_staff_profile_per_org_user"),
+        ]

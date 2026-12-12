@@ -373,8 +373,9 @@ class PaymentTests(Base):
         self.assertEqual(self.client.get(self.url("salary-payment-list")).status_code, 200)
         r = self.client.post(self.url("salary-payment-list"), {"user": self.teacher.pk, "amount": "5"})
         self.assertEqual((r.status_code, self.error_code(r)), (403, "subscription_inactive"))
+        # Ish haqi endi maktab uchun ham ochiq (8-qadam): tashkilot turi to'sqinlik qilmaydi
         Organization.objects.filter(pk=self.org.pk).update(type="private_school")
-        self.assertEqual(self.client.get(self.url("salary-payment-list")).status_code, 403)
+        self.assertEqual(self.client.get(self.url("salary-payment-list")).status_code, 200)
 
 
 class MySalaryTests(Base):
@@ -398,10 +399,11 @@ class MySalaryTests(Base):
         d = self.client.get(self.url("salary-my")).json()
         self.assertEqual((d["sheets"], d["payments"], d["balance"]), ([], [], None))
 
-    def test_private_school_blocked(self):
+    def test_private_school_allowed(self):
+        # 8-qadam: ish haqi maktab uchun ham ishlaydi (to'liq sinov: tests/school/test_staff_payroll.py)
         Organization.objects.filter(pk=self.org.pk).update(type="private_school")
         self.login(self.teacher)
-        self.assertEqual(self.client.get(self.url("salary-my")).status_code, 403)
+        self.assertEqual(self.client.get(self.url("salary-my")).status_code, 200)
 
 
 class ConcurrentSalaryTests(TransactionTestCase):

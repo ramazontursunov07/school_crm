@@ -11,7 +11,7 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 5. Elektron jurnal, davomat, baholash
 6. Uy vazifalari va imtihonlar
 7. Kontraktlar, o'qish to'lovlari, qarzdorlik
-8. Xodimlar, ish haqi, hisobotlar
+8. **Xodimlar, ish haqi, hisobotlar** — shu hisobotning 8-qadam bo'limi
 
 ## 1-qadam: tuzilma
 
@@ -155,4 +155,37 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - **Cheklovlar:** qo'shimcha to'lovlar (kitob, forma, ro'yxatdan o'tish) va qarz eslatmasi (SMS/push) 8-bosqichda; onlayn to'lov (Payme/Click) yo'q; shartnoma PDF/chop etish 9-bosqichdagi fayl
   saqlash bilan; oylik summa o'zgarsa, o'tgan oylar ham yangi summa bilan hisoblanadi (tarix saqlanmaydi).
 - Testlar: jami 995 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+- 
+
+## 8-qadam: xodimlar, ish haqi, xarajatlar va hisobotlar
+
+- **Xodimlar** (`school/staff/`): rol, filial va faollik `Membership` dan (taklif qilish va rolni o'zgartirish avvalgidek `organizations/<id>/members/`),
+  ustiga kadrlar profili (`StaffProfile`: lavozim, ish turi — to'liq/yarim stavka/shartnoma, qabul sanasi, malaka, izoh) va yil bo'yicha dars yuklamasi
+  (sinflar, fanlar, haftalik soat, sinf rahbarligi). Filtrlar: `year` (standart — joriy), `role`, `q` (ism/email/telefon/lavozim),
+  `active=1|0|all` (standart — faqat faollar). `GET staff/<user_id>/` — to'liq karta; `PATCH` — profilni o'zgartiradi (`school.manage`; o'zgarmagan qiymat auditga yozilmaydi).
+  **Joriy ish haqi sxemasi (`salary`) faqat ish haqini ko'rish huquqi borlarga** (egasi, direktor, hisobchi) chiqadi; administrator va o'qituvchi javobida bu kalit umuman yo'q.
+- **Nofaol qilishdan oldingi tekshiruv** (`school/staff/<user_id>/dependencies/`): xodimga bog'liq biriktirishlar, sinf rahbarligi, jadval qatorlari va hali o'tmagan rejadagi darslar;
+  `clear: true` — hech narsa bog'liq emas. Faqat `school.manage`. (Xodimni nofaol qilish o'zi `members` orqali; bu ko'rinish qaysi sinf/fanga yangi o'qituvchi kerakligini ko'rsatadi.)
+- **Ish haqi** (`school/salary/…`) — o'quv markazidagi ish haqi mexanizmi (sxema → oylik qoralama → tasdiqlash → avans/to'lov → qoldiq, `salary/my/`) maktab uchun ham ishlaydi.
+  Eski yo'llar (`organizations/<id>/salary/…`) ham ochiq. Farq faqat **hisoblashda**: maktabda dars soni jurnaldagi **haqiqatda o'tkazilgan** (`held`) darslardan olinadi
+  va dars **o'tkazgan** o'qituvchiga yoziladi — almashtiruvchi o'z oyligiga oladi, almashtirilgan o'qituvchi olmaydi; bekor qilingan va rejadagi darslar sanalmaydi.
+  Sxema turlari: qat'iy oylik va dars soni bo'yicha; **tushumdan foiz maktabda yo'q** (`400`). Ruxsatlar o'zgarmagan: `salary.view/manage` — direktor, hisobchi, egasi; administrator ko'rmaydi.
+- **Xarajatlar** (`school/expenses/…`): o'quv markazidagi xarajat view'lari maktab uchun ham (ijara, kommunal, jihoz...). Ish haqi to'lovi avtomatik «ish haqi» xarajati sifatida yoziladi,
+  shu sabab moliya hisobotiga kiradi. Bekor qilish — sabab bilan (o'chirilmaydi).
+- **Hisobotlar** (`school/reports/…`, davr `from`/`to` — standart: shu oy, ≤ 366 kun; `branch`; filialga biriktirilgan xodim faqat o'z filialini ko'radi, boshqasi `403 branch_forbidden`):
+  - `overview/` (`report.view`) — o'quvchilar (holat bo'yicha, davrda kelganlar), sinflar (to'lish foizi, o'quvchisiz sinflar), darslar (o'tkazilgan/bekor/rejada, **yopilmagan o'tgan darslar**),
+    davomat foizi, xodimlar roli bo'yicha; **`finance` bo'limi faqat `finance.report` huquqi borlarga** (tushum, xarajat, shundan ish haqi, foyda, jami qarz).
+  - `classes/` (`report.view`, `?year=`) — har sinf: o'quvchilar/sig'im, o'tgan va bekor darslar, davomat foizi, baholar soni va o'rtachasi.
+  - `teachers/` (`report.view`) — har o'qituvchi: o'tkazgan/bekor/yopilmagan darslar, almashtirgan va almashtirilgan darslar, **davomatsiz «o'tkazilgan» darslar** (ish haqi nazorati uchun:
+    «o'tkazilgan» soni dars-soni oyligi hisobidagi son bilan bir xil).
+  - `finance/` (`finance.report`) — tushum (usullar bo'yicha, bekor qilinganlar alohida), xarajat (kategoriya bo'yicha), ish haqi, foyda, oylar kesimi va hozirgi jami qarz.
+- **Filial qoidasi:** o'quvchi/sinf/xarajat — o'z filiali; to'lov — o'quvchining filiali; filialsiz («umumiy») yozuvlar faqat filtrsiz hisobotda ko'rinadi.
+- **Parallel xavfsizlik:** profil yangilash tashkilot qulfi ostida (parallel so'rovlarda bitta profil); ish haqi tomoni 6-bosqichdagi qulf va noyoblik cheklovlaridan foydalanadi.
+- Audit: `staff_profile.updated` (o'zgargan maydonlar nomi bilan); ish haqi/xarajat amallari avvalgi `salary_*`, `expense.*` yozuvlari.
+- **O'zgargan eski xulq:** `salary/*` va `finance/expenses/*` endi maktab tashkilotlari uchun `403 not_learning_center` qaytarmaydi (ikki eski test shunga moslandi);
+  qolgan CRM yo'llari (o'quvchilar, guruhlar, to'lovlar) o'quv markaziga xosligicha qoldi.
+- **Cheklovlar:** xodimni nofaol qilganda biriktirishlar avtomatik ko'chmaydi (`dependencies/` ro'yxatini ko'rib, qo'lda almashtiriladi; ommaviy ko'chirish keyin);
+  o'quv markazidagi «tushumdan foiz» maktabda yo'q; ish haqida soatbay stavka, qo'shimcha dars/sinf rahbarligi uchun alohida ustama avtomatik hisoblanmaydi (`adjustment` bilan qo'lda);
+  soliq/ushlanmalar (NDFL, INPS) yuritilmaydi; hisobotlar JSON — Excel/PDF eksporti 9-bosqichdagi fayl saqlash bilan; qarz hisobotida filial filtri o'quvchining filiali bo'yicha.
+- Testlar: jami 1017 ta, hammasi o'tdi (shundan 22 tasi yangi: `tests/school/test_staff_payroll.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

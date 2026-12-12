@@ -1,10 +1,14 @@
 from django.urls import path
 
 from . import homework_views as h
+from apps.crm import finance_views as crm_fin
+from apps.crm import salary_views as crm_sal
 from . import journal_views as j
 from . import registry_views as r
 from . import timetable_views as t
 from . import tuition_views as f
+from . import report_views as rv
+from . import staff_views as sv
 from . import views as v
 
 O = "organizations/<int:org_id>/school/"
@@ -83,4 +87,26 @@ urlpatterns = [
     path(O + "payments/<int:pk>/void/", f.PaymentVoidView.as_view(), name="school-payment-void"),
     path(O + "finance/debtors/", f.DebtorsView.as_view(), name="school-debtors"),
     path(O + "finance/summary/", f.FinanceSummaryView.as_view(), name="school-finance-summary"),
+    # --- 8-qadam: xodimlar, ish haqi, xarajatlar, hisobotlar ---
+    path(O + "staff/", sv.StaffListView.as_view(), name="school-staff-list"),
+    path(O + "staff/<int:user_id>/", sv.StaffDetailView.as_view(), name="school-staff-detail"),
+    path(O + "staff/<int:user_id>/dependencies/", sv.StaffDependenciesView.as_view(), name="school-staff-dependencies"),
+    # Ish haqi va xarajatlar: o'quv markazi bilan umumiy view'lar (hisoblash maktab jurnalidan olinadi)
+    path(O + "salary/schemes/", crm_sal.SchemeListCreateView.as_view(), name="school-salary-scheme-list"),
+    path(O + "salary/schemes/<int:pk>/", crm_sal.SchemeDetailView.as_view(), name="school-salary-scheme-detail"),
+    path(O + "salary/sheets/", crm_sal.SheetListView.as_view(), name="school-salary-sheet-list"),
+    path(O + "salary/sheets/generate/", crm_sal.SheetGenerateView.as_view(), name="school-salary-sheet-generate"),
+    path(O + "salary/sheets/<int:pk>/", crm_sal.SheetDetailView.as_view(), name="school-salary-sheet-detail"),
+    path(O + "salary/sheets/<int:pk>/approve/", crm_sal.SheetApproveView.as_view(), name="school-salary-sheet-approve"),
+    path(O + "salary/payments/", crm_sal.SalaryPaymentListCreateView.as_view(), name="school-salary-payment-list"),
+    path(O + "salary/payments/<int:pk>/void/", crm_sal.SalaryPaymentVoidView.as_view(), name="school-salary-payment-void"),
+    path(O + "salary/balances/", crm_sal.SalaryBalancesView.as_view(), name="school-salary-balances"),
+    path(O + "salary/my/", crm_sal.MySalaryView.as_view(), name="school-salary-my"),
+    path(O + "expenses/", crm_fin.ExpenseListCreateView.as_view(), name="school-expense-list"),
+    path(O + "expenses/<int:pk>/", crm_fin.ExpenseDetailView.as_view(), name="school-expense-detail"),
+    path(O + "expenses/<int:pk>/void/", crm_fin.ExpenseVoidView.as_view(), name="school-expense-void"),
+    path(O + "reports/overview/", rv.OverviewView.as_view(), name="school-report-overview"),
+    path(O + "reports/classes/", rv.ClassesReportView.as_view(), name="school-report-classes"),
+    path(O + "reports/teachers/", rv.TeachersReportView.as_view(), name="school-report-teachers"),
+    path(O + "reports/finance/", rv.FinanceReportView.as_view(), name="school-report-finance"),
 ]

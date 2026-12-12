@@ -17,6 +17,7 @@ from .models import (
     SchoolLesson,
     SchoolSettings,
     SchoolStudent,
+    StaffProfile,
     Subject,
     TeachingAssignment,
     Term,
@@ -132,3 +133,10 @@ class SchoolHomeworkAdmin(admin.ModelAdmin):
 @admin.register(SchoolExam)
 class SchoolExamAdmin(admin.ModelAdmin):
     list_display = ("title", "school_class", "kind", "date")
+
+
+@admin.register(StaffProfile)
+class StaffProfileAdmin(admin.ModelAdmin):
+    list_display = ("user", "organization", "position", "employment_type", "hired_on")
+    search_fields = ("user__username", "position", "organization__name")
+    raw_id_fields = ("user",)

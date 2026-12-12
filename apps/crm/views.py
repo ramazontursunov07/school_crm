@@ -34,6 +34,17 @@ class CrmMixin(OrganizationScopedMixin):
             )
 
 
+class PayrollMixin(OrganizationScopedMixin):
+    """Ish haqi va xarajatlar: o'quv markazi ham, xususiy maktab ham foydalanadi.
+
+    Hisoblash qismi tashkilot turiga qarab farqlanadi (`apps.crm.salary.calculate`)."""
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if self.organization.type not in (Organization.Type.LEARNING_CENTER, Organization.Type.PRIVATE_SCHOOL):
+            raise PermissionDenied("Bu bo'lim bu tashkilot turi uchun mavjud emas.", code="unsupported_org_type")
+
+
 def _q(params):
     return (params.get("q") or "").strip()[:100]
 

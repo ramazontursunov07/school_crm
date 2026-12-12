@@ -72,6 +72,8 @@ def _check_member(org, user):
 def create_scheme(*, organization, user, data, request=None):
     _lock_org(organization)
     _check_member(organization, data["user"])
+    if organization.type == Organization.Type.PRIVATE_SCHOOL and data["kind"] == SalaryKind.PERCENT:
+        raise ValidationError({"kind": ["Maktabda tushumdan foiz sxemasi yo'q: qat'iy oylik yoki dars soni bo'yicha tanlang."]})
     try:
         with transaction.atomic():
             obj = SalaryScheme.objects.create(organization=organization, created_by=user, **data)
@@ -100,6 +102,13 @@ def scheme_for(org, user_id, month):
 
 def calculate(org, user_id, month, scheme):
     start, nxt = _month_bounds(month)
+    if org.type == Organization.Type.PRIVATE_SCHOOL:
+        # Maktabda dars soni jurnaldagi o'tkazilgan darslardan olinadi (tushumdan foiz maktabda yo'q).
+        from apps.school.payroll import held_lessons
+
+        lessons = held_lessons(org, user_id, start, nxt)
+        calculated = scheme.amount if scheme.kind == SalaryKind.FIXED else scheme.amount * lessons
+        return lessons, ZERO, Decimal(calculated).quantize(CENT, rounding=ROUND_HALF_UP)
     lessons = Lesson.objects.filter(
         group__organization=org, group__teacher_id=user_id, status=LessonStatus.HELD,
         date__gte=start, date__lt=nxt).count()
