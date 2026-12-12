@@ -314,6 +314,10 @@ class Admission(models.Model):
     student = models.OneToOneField(
         SchoolStudent, null=True, blank=True, on_delete=models.PROTECT, related_name="admission"
     )
+    # Marketplace arizasidan kelgan bo'lsa: bitta ariza bitta qabul arizasi bo'ladi.
+    application = models.OneToOneField(
+        "marketplace.Application", null=True, blank=True, on_delete=models.PROTECT, related_name="school_admission"
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

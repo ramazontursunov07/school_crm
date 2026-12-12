@@ -10,6 +10,7 @@ from .models import (
     AdmissionStatus,
     ClassEnrollment,
     EnrollmentStatus,
+    Gender,
     GradeLevel,
     SchoolClass,
     SchoolStudent,
@@ -126,9 +127,9 @@ class AdmissionSerializer(serializers.ModelSerializer):
         fields = [
             "id", "year", "year_name", "level", "level_name", "first_name", "last_name", "middle_name",
             "birth_date", "gender", "guardian_name", "guardian_phone", "guardian_relation", "source", "note",
-            "status", "interview_at", "decision_note", "assigned_to", "student", "created_at",
+            "status", "interview_at", "decision_note", "assigned_to", "student", "application", "created_at",
         ]
-        read_only_fields = ["id", "year_name", "level_name", "status", "interview_at", "decision_note", "student", "created_at"]
+        read_only_fields = ["id", "year_name", "level_name", "status", "interview_at", "decision_note", "student", "application", "created_at"]
         validators = []  # takror ariza `409 duplicate_admission` sifatida xizmatda tekshiriladi
         extra_kwargs = {"gender": {"required": False}}
 
@@ -150,3 +151,17 @@ class AdmissionStatusInputSerializer(serializers.Serializer):
 class AdmissionEnrollSerializer(serializers.Serializer):
     school_class = serializers.PrimaryKeyRelatedField(queryset=SchoolClass.objects.all())
     joined_on = serializers.DateField(required=False, allow_null=True)
+
+
+class ApplicationAdmissionSerializer(serializers.Serializer):
+    """Marketplace arizasidan qabul arizasi: ariza faqat ota-ona ismi, telefoni va xabarni beradi."""
+
+    year = serializers.PrimaryKeyRelatedField(queryset=AcademicYear.objects.all())
+    level = serializers.PrimaryKeyRelatedField(queryset=GradeLevel.objects.all())
+    first_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(max_length=100)
+    middle_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    birth_date = serializers.DateField()
+    gender = serializers.ChoiceField(choices=Gender.choices, required=False)
+    guardian_name = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    guardian_relation = serializers.ChoiceField(choices=Relation.choices, default=Relation.OTHER)

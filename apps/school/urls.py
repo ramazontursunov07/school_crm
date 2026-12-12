@@ -49,6 +49,8 @@ urlpatterns = [
     path(O + "admissions/<int:pk>/", r.AdmissionDetailView.as_view(), name="school-admission-detail"),
     path(O + "admissions/<int:pk>/status/", r.AdmissionStatusView.as_view(), name="school-admission-status"),
     path(O + "admissions/<int:pk>/enroll/", r.AdmissionEnrollView.as_view(), name="school-admission-enroll"),
+    path(O + "applications/<int:pk>/to-admission/", r.ApplicationToAdmissionView.as_view(),
+         name="school-application-to-admission"),
     path(O + "classrooms/", t.ClassroomListCreateView.as_view(), name="school-classroom-list"),
     path(O + "classrooms/<int:pk>/", t.ClassroomDetailView.as_view(), name="school-classroom-detail"),
     path(O + "bells/", t.BellListCreateView.as_view(), name="school-bell-list"),

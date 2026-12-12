@@ -262,6 +262,13 @@ def _check_admission_data(organization, data):
         raise ValidationError({"assigned_to": ["Bu foydalanuvchi tashkilot xodimi emas."]})
 
 
+def _sync_application(admission, new_status, user, request):
+    if admission.application_id:
+        from .marketplace_link import sync_application  # aylanma import bo'lmasligi uchun
+
+        sync_application(admission, new_status, user=user, request=request)
+
+
 def create_admission(*, organization, user, data, request=None):
     data = dict(data)
     with transaction.atomic():
@@ -326,6 +333,8 @@ def change_admission_status(*, admission, status, note, interview_at, user, requ
             raise _duplicate()
         log_action(action="school.admission_status", organization=organization, actor=user, target=admission,
                    metadata={"from": old, "to": status}, request=request)
+        if status == AdmissionStatus.REJECTED:
+            _sync_application(admission, "rejected", user, request)
     return admission
 
 
@@ -357,4 +366,5 @@ def enroll_admission(*, admission, school_class, joined_on, user, request=None):
         admission.save(update_fields=["status", "student", "updated_at"])
         log_action(action="school.admission_enrolled", organization=organization, actor=user, target=admission,
                    metadata={"student": student.pk, "class": school_class.name}, request=request)
+        _sync_application(admission, "accepted", user, request)
     return admission

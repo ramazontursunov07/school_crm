@@ -7,9 +7,13 @@ from rest_framework.views import APIView
 
 from apps.organizations import roles
 
-from . import registry
+from apps.crm.models import LeadSource
+from apps.marketplace.models import Application
+
+from . import marketplace_link, registry
 from .models import Admission, AdmissionStatus, ClassEnrollment, EnrollmentStatus, SchoolClass, SchoolStudent, SchoolStudentStatus
 from .registry_serializers import (
+    ApplicationAdmissionSerializer,
     AdmissionEnrollSerializer,
     AdmissionSerializer,
     AdmissionStatusInputSerializer,
@@ -174,7 +178,8 @@ class AdmissionListCreateView(SchoolMixin, generics.ListCreateAPIView):
 
     @extend_schema(parameters=[
         OpenApiParameter("status", str, enum=AdmissionStatus.values + ["open", "all"]),
-        OpenApiParameter("year", int), OpenApiParameter("level", int), OpenApiParameter("q", str)])
+        OpenApiParameter("year", int), OpenApiParameter("level", int), OpenApiParameter("q", str),
+        OpenApiParameter("source", str, enum=LeadSource.values)])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 
@@ -192,6 +197,8 @@ class AdmissionListCreateView(SchoolMixin, generics.ListCreateAPIView):
             qs = qs.filter(year_id=int(p["year"]))
         if p.get("level", "").isdigit():
             qs = qs.filter(level_id=int(p["level"]))
+        if p.get("source") in LeadSource.values:
+            qs = qs.filter(source=p["source"])
         if _q(p):
             qs = qs.filter(Q(first_name__icontains=_q(p)) | Q(last_name__icontains=_q(p))
                            | Q(guardian_name__icontains=_q(p)) | Q(guardian_phone__icontains=_q(p)))
@@ -251,3 +258,20 @@ class AdmissionEnrollView(_AdmissionAction):
             admission=self.get_admission(), school_class=serializer.validated_data["school_class"],
             joined_on=serializer.validated_data.get("joined_on"), user=request.user, request=request)
         return Response(AdmissionSerializer(admission).data)
+
+
+class ApplicationToAdmissionView(SchoolMixin, APIView):
+    """Marketplace arizasini maktab qabul arizasiga aylantiradi (takrorlanmaydi: ikkinchi so'rov `200`)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.ADMISSION_MANAGE}
+
+    @extend_schema(request=ApplicationAdmissionSerializer, responses={200: AdmissionSerializer, 201: AdmissionSerializer})
+    def post(self, request, org_id, pk):
+        application = get_object_or_404(Application, pk=pk, organization=self.organization)
+        serializer = ApplicationAdmissionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        admission, created = marketplace_link.admission_from_application(
+            application=application, data=serializer.validated_data, user=request.user, request=request)
+        return Response(AdmissionSerializer(admission).data,
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

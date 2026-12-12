@@ -4,7 +4,7 @@
 1. **SMS va email yuborish (provayder, navbat, qayta urinish)** — shu hisobotning 1-qadam bo'limi
 2. Hodisalar bo'yicha xabarlar (sinov tugashi, qarz eslatmasi, sababsiz kelmaganlik, shikoyat, reklama tugashi)
 3. O'quvchi va ota-ona kirishi (mavjud `family` bilan bog'lash)
-4. Marketplace ↔ CRM/maktab bog'lash
+4. **Marketplace ↔ CRM/maktab bog'lash** — shu hisobotning 4-qadam bo'limi
 
 ## 1-qadam: SMS va email yuborish
 
@@ -58,3 +58,21 @@
 - **Cheklovlar:** o'quv markazi (CRM) o'quvchilari uchun bu kirish yo'q; kod ota-onaga qo'lda (qog'ozda/og'zaki) beriladi, SMS bilan yuborilmaydi; baho/jadval bo'yicha push xabar yo'q;
   bog'langan akkaunt tashkilotdan chiqib ketgan o'quvchida ham tarixni ko'radi (o'quvchi «chiqib ketgan» bo'lsa); kodni bir marta ko'rsatish — yo'qolsa yangisini berish kerak.
 - Testlar: jami 1071 ta, hammasi o'tdi (17 tasi yangi: `tests/school/test_portal.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 4-qadam: marketplace arizasi → maktab qabul arizasi
+
+O'quv markazlarida marketplace arizasi CRM mijozi bo'lardi (`applications/<id>/to-lead/`, 6-bosqich). Xususiy maktab uchun shunga o'xshash yo'l qo'shildi.
+
+- **Endpoint:** `POST organizations/<id>/school/applications/<application_id>/to-admission/` (ruxsat — `admission.manage`: egasi, direktor, administrator).
+  Marketplace arizasida faqat ota-ona ismi, telefoni va xabar bor, shuning uchun qabul xodimi **bola ma'lumotini** kiritadi: `year`, `level`, `first_name`, `last_name`,
+  `birth_date` (majburiy), `middle_name`, `gender`, `guardian_name` (bo'sh bo'lsa arizadagi ism), `guardian_relation`.
+  Ota-ona telefoni, xabar (`note`) arizadan olinadi, manba — `marketplace`.
+- **Takrorlanmaydi:** bitta ariza — bitta qabul arizasi (`Admission.application`, bazada `OneToOne`); ikkinchi so'rov `200` va mavjud arizani qaytaradi.
+  Qaytarib olingan yoki rad etilgan arizadan ochib bo'lmaydi (`409 application_closed`). Shu bola uchun ochiq ariza bo'lsa — `409 duplicate_admission` (marketplace arizasi o'zgarmaydi).
+- **Holatlar sinxron:** qabul arizasi ochilganda marketplace arizasi `new → contacted`; qabul arizasi **rad etilsa** — marketplace arizasi `rejected`; **o'quvchi qilinsa** — `accepted`.
+  Foydalanuvchi arizasini qaytarib olgan bo'lsa yoki ariza allaqachon yakuniy holatda bo'lsa, marketplace holati o'zgarmaydi va qabul jarayoni to'xtamaydi.
+- Qabul arizalari ro'yxatida/tafsilotida `application` (ariza ID'si) ko'rinadi; filtr uchun `source=marketplace` ishlatiladi.
+- **Parallel xavfsizlik:** tashkilot qatori va ariza qulflanadi — parallel so'rovlar bitta qabul arizasi yaratadi.
+- **Cheklovlar:** qabul arizasi qayta ochilsa (rad etilgandan keyin `new`), marketplace arizasi `rejected` bo'lib qoladi (yakuniy holat); ariza egasiga (foydalanuvchiga) holat o'zgargani haqida alohida xabar yuborilmaydi;
+  marketplace ariza ro'yxatida «qabul arizasi ochilgan» belgisi yo'q (arizaning o'zida `application` maydoni orqali topiladi).
+- 
