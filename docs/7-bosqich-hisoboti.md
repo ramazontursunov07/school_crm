@@ -6,7 +6,7 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 ## Reja (8 qadam)
 1. **Akademik sozlamalar, o'quv yili, davrlar, sinf darajalari, sinflar**
 2. **Fanlar, o'quv dasturi, o'qituvchi biriktirish** — shu hisobotning 2-qadam bo'limi
-3. Maktabga qabul va o'quvchilarni sinfga joylash
+3. **Maktabga qabul va o'quvchilarni sinfga joylash**
 4. Dars jadvali va xonalar
 5. Elektron jurnal, davomat, baholash
 6. Uy vazifalari va imtihonlar
@@ -57,6 +57,30 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - Audit: `subject.*`, `curriculum.added/updated/removed`, `assignment.created/updated/removed`.
 - **Cheklovlar:** dastur sinf darajasi uchun umumiy (o'quv yilidan mustaqil); xodim keyin nofaol qilinsa, mavjud biriktirishlar qoladi
   (jadval/jurnal qadamlarida faol xodim tekshiriladi); o'qituvchi yuklamasi chegarasi (maks. soat) hozircha yo'q.
+
+## 3-qadam: qabul va o'quvchilar
+
+- **O'quvchilar** (`school/students/`): ism, familiya, otasining ismi, tug'ilgan sana (kelajakda emas, ≤25 yil), jins, telefon (normallashadi), manzil, filial,
+  maktabga kirgan sana. Yaratishda ixtiyoriy `school_class` — shu zahoti sinfga joylanadi. Holat yaratishda doim `active`; `PATCH` bilan `left`/`graduated`
+  qilinsa, sinfdagi o'rni yopiladi; qayta `active` qilish tarif limitiga kiradi va sinfga qayta joylash kerak. O'quvchi o'chirilmaydi (tarix saqlanadi).
+  Filtrlar: `status` (standart `active`, `all`), `school_class`, `branch`, `q`. Tarif limiti faqat o'qiyotganlarni sanaydi (`plan_limit_reached`).
+- **Ota-onalar** (`students/<id>/guardians/`): `crm.Guardian` aloqa ma'lumotlari qayta ishlatiladi (telefon bo'yicha); birinchisi avtomatik asosiy, o'chirilsa
+  keyingisi asosiy bo'ladi.
+- **Sinfga joylash** (`students/<id>/enroll/`, `.../transfer/`, `.../enrollments/`, `classes/<id>/students/`): bir o'quv yilida bitta faol sinf
+  (`already_in_class`, bazada ham cheklov); sig'im to'lsa `class_full`; nofaol sinf — `class_inactive`; ko'chirishda eski o'rin yopiladi (`transfer`),
+  tarix saqlanadi. Sinflar ro'yxatida `students_count` va `free_slots`. Sig'imni o'quvchilar sonidan kamaytirib bo'lmaydi (`capacity_below_students`);
+  o'quvchilari bor sinfning yilini o'zgartirib yoki o'chirib bo'lmaydi (`class_has_students`).
+- **Qabul arizalari** (`school/admissions/`): o'quv yili, sinf darajasi, bola va ota-ona ma'lumoti, manba, mas'ul xodim. Holatlar: `new → interview → accepted → enrolled`,
+  `rejected`/`withdrawn` (rad etishda sabab, suhbatda vaqt shart; yopilganini `new` ga qaytarish mumkin). Bir bola (ota-ona telefoni + ism + tug'ilgan sana) uchun
+  bir yilda bitta ochiq ariza (`duplicate_admission`, bazada ham). `POST admissions/<id>/status/` — holat o'zgartirish; `POST admissions/<id>/enroll/` —
+  qabul qilingan arizadan o'quvchi + asosiy ota-ona + sinfga joylash bir tranzaksiyada (xato bo'lsa hech narsa o'zgarmaydi). Yopilgan arizani tahrirlab bo'lmaydi.
+  Sinf arizadagi o'quv yiliga tegishli bo'lishi shart. Arizasi bor yil/daraja o'chirilmaydi.
+- **Ruxsatlar:** o'quvchilar — `student.view/manage` (egasi, direktor, administrator; hisobchi ko'radi); arizalar — yangi `admission.view/manage`
+  (hisobchi ko'radi). O'qituvchi o'quvchilar ro'yxatini hozircha ko'rmaydi (o'z sinfi bo'yicha ko'rish jurnal qadamida).
+- **Parallel xavfsizlik:** barcha o'zgarishlar tashkilot qatorini qulflab bajariladi; parallel testlar: sinf sig'imi, o'quvchi limiti, bitta o'quvchini ikki sinfga
+  joylash, bitta arizani ikki marta o'quvchi qilish.
+- Audit: `school.student_*`, `school.guardian_*`, `school.student_enrolled/transferred`, `school.admission_*`.
+- **Cheklovlar:** sinflarni keyingi yilga ko'chirish/yuqori sinfga o'tkazish keyinroq; qabul arizasiga hujjat fayllari biriktirilmaydi.
 
 ## 4-qadam: xonalar, qo'ng'iroq jadvali, haftalik dars jadvali, bayramlar
 
@@ -188,4 +212,3 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
   o'quv markazidagi «tushumdan foiz» maktabda yo'q; ish haqida soatbay stavka, qo'shimcha dars/sinf rahbarligi uchun alohida ustama avtomatik hisoblanmaydi (`adjustment` bilan qo'lda);
   soliq/ushlanmalar (NDFL, INPS) yuritilmaydi; hisobotlar JSON — Excel/PDF eksporti 9-bosqichdagi fayl saqlash bilan; qarz hisobotida filial filtri o'quvchining filiali bo'yicha.
 - Testlar: jami 1017 ta, hammasi o'tdi (shundan 22 tasi yangi: `tests/school/test_staff_payroll.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
-- 
