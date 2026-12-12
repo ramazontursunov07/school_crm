@@ -134,6 +134,7 @@ REST_FRAMEWORK = {
         "invitation_accept": "10/hour",
         "family_accept": "10/hour",
         "family_invite": "20/hour",
+        "school_claim": "10/hour",
         "public_catalog": "120/min",
         "review_write": "30/hour",
         "saved_write": "120/hour",

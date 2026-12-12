@@ -765,3 +765,53 @@ class StaffProfile(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["organization", "user"], name="one_staff_profile_per_org_user"),
         ]
+
+
+# --- O'quvchi va ota-ona kirishi (8-bosqich, 3-qadam) ----------------------------------------
+
+
+class SchoolAccessKind(models.TextChoices):
+    STUDENT = "student", "O'quvchining o'zi"
+    GUARDIAN = "guardian", "Ota-ona/vasiy"
+
+
+class SchoolAccessCode(models.Model):
+    """Maktab bergan bir martalik kod: o'quvchi yoki ota-ona akkauntini o'quvchiga bog'laydi. Kod bazada saqlanmaydi (HMAC)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.CASCADE, related_name="access_codes")
+    kind = models.CharField(max_length=10, choices=SchoolAccessKind.choices)
+    code_hash = models.CharField(max_length=64, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    used_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="+")
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+
+class SchoolAccountLink(models.Model):
+    """Foydalanuvchi akkaunti va o'quvchi orasidagi faol bog'lanish. O'chirilmaydi: bekor qilinganda `revoked_at` to'ladi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.CASCADE, related_name="account_links")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="school_links")
+    kind = models.CharField(max_length=10, choices=SchoolAccessKind.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["student", "user"], condition=Q(revoked_at__isnull=True),
+                                    name="school_one_active_link_per_user_student"),
+            models.UniqueConstraint(fields=["student"], condition=Q(revoked_at__isnull=True, kind="student"),
+                                    name="school_one_student_account"),
+        ]
+        

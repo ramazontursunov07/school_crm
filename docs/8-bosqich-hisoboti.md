@@ -40,4 +40,22 @@
 - **Cheklovlar:** o'quv markazi (CRM) qarz eslatmasi va shikoyat xabarlari hozircha yo'q (markazda SMS sozlamasi yo'q — alohida qaror kerak); foydalanuvchi xabar turlarini o'chirib qo'yishi va
   ota-onaning SMS'dan voz kechishi yo'q; xabar matni qat'iy (o'zgartirib bo'lmaydi); qarz eslatmasi kuni sozlanmaydi (oyning birinchi ishga tushishida ketadi).
 - Testlar: jami 1054 ta, hammasi o'tdi (16 tasi yangi: `tests/notifications/test_events.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 3-qadam: o'quvchi va ota-ona kirishi
+
+- **Qanday ishlaydi:** maktab xodimi (egasi, direktor, administrator) o'quvchi uchun bir martalik **kod** beradi: `POST school/students/<id>/access/ {"kind": "guardian" | "student"}`. Kod javobda
+  **faqat bir marta** ko'rinadi (bazada HMAC xeshi). Muddati 7 kun, bir o'quvchiga ko'pi bilan 5 ta faol kod. Ota-ona yoki o'quvchi o'z akkauntida `POST me/school/claim/ {"code"}` bilan kodni
+  kiritadi va o'quvchiga bog'lanadi. Noto'g'ri, ishlatilgan, bekor qilingan va muddati o'tgan kod uchun javob bir xil (`400`); urinishlar `school_claim` throttle bilan cheklangan (10/soat).
+- **Turlar:** `guardian` — ota-ona/vasiy (bir o'quvchiga bir nechta); `student` — o'quvchining o'z akkaunti (bittadan ortiq bo'lmaydi, `student_account_exists`).
+  `apps.family` bilan bog'lash: o'quvchi akkauntiga `ParentChildLink` orqali bog'langan ota-ona shu o'quvchini `access = family` bilan ko'radi (family bog'lanishi bekor qilinsa, kirish ham yo'qoladi).
+- **Maktab boshqaruvi:** `students/<id>/access/` (`GET` — faol bog'lanishlar va kodlar (kodning o'zi ko'rinmaydi); `POST` — kod berish), `access/links/<id>/` (`DELETE` — bog'lanishni bekor qilish),
+  `access/codes/<id>/` (`DELETE` — kodni bekor qilish). Hammasi auditga yoziladi. Faqat o'qiyotgan o'quvchi uchun kod beriladi.
+- **Ota-ona/o'quvchi (o'qish uchun):** `me/school/students/` (ro'yxat: sinf, tashkilot, kirish turi), `…/<id>/`, `…/report/` (baholar va davomat), `…/homework/`, `…/attendance/?from=&to=`,
+  `…/schedule/?from=&to=` (sana oralig'ida dars jadvali), `…/tuition/` (shartnoma ko'chirmasi). **O'qish haqi o'quvchining o'ziga ko'rsatilmaydi** (`403 no_tuition_access`).
+  Bog'lanmagan o'quvchi uchun hamma joyda `404`.
+- **Xavfsizlik:** bu akkauntlar tashkilot a'zosi emas — xodim endpointlari (`organizations/<id>/school/…`) ularga `404`; faqat yuqoridagi o'qish yo'llari ishlaydi. Yozish yo'q.
+- **Parallel xavfsizlik:** bitta kodni parallel kiritganda faqat bittasi o'tadi; ikkita parallel `student` akkaunt, bitta foydalanuvchining bir o'quvchiga ikki marta bog'lanishi bazadagi noyoblik cheklovlari bilan to'siladi — testlarda tekshirilgan.
+- **Cheklovlar:** o'quv markazi (CRM) o'quvchilari uchun bu kirish yo'q; kod ota-onaga qo'lda (qog'ozda/og'zaki) beriladi, SMS bilan yuborilmaydi; baho/jadval bo'yicha push xabar yo'q;
+  bog'langan akkaunt tashkilotdan chiqib ketgan o'quvchida ham tarixni ko'radi (o'quvchi «chiqib ketgan» bo'lsa); kodni bir marta ko'rsatish — yo'qolsa yangisini berish kerak.
+- Testlar: jami 1071 ta, hammasi o'tdi (17 tasi yangi: `tests/school/test_portal.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

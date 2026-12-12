@@ -4,6 +4,7 @@ from . import homework_views as h
 from apps.crm import finance_views as crm_fin
 from apps.crm import salary_views as crm_sal
 from . import journal_views as j
+from . import portal_views as pv
 from . import registry_views as r
 from . import timetable_views as t
 from . import tuition_views as f
@@ -109,4 +110,17 @@ urlpatterns = [
     path(O + "reports/classes/", rv.ClassesReportView.as_view(), name="school-report-classes"),
     path(O + "reports/teachers/", rv.TeachersReportView.as_view(), name="school-report-teachers"),
     path(O + "reports/finance/", rv.FinanceReportView.as_view(), name="school-report-finance"),
+    path(O + "students/<int:pk>/access/", pv.AccessView.as_view(), name="school-access"),
+    path(O + "students/<int:pk>/access/links/<int:link_id>/", pv.AccessLinkDetailView.as_view(),
+         name="school-access-link"),
+    path(O + "students/<int:pk>/access/codes/<int:code_id>/", pv.AccessCodeDetailView.as_view(),
+         name="school-access-code"),
+    path("me/school/claim/", pv.ClaimView.as_view(), name="school-my-claim"),
+    path("me/school/students/", pv.MyStudentsView.as_view(), name="school-my-students"),
+    path("me/school/students/<int:pk>/", pv.MyStudentDetailView.as_view(), name="school-my-student"),
+    path("me/school/students/<int:pk>/report/", pv.MyReportView.as_view(), name="school-my-report"),
+    path("me/school/students/<int:pk>/homework/", pv.MyHomeworkView.as_view(), name="school-my-homework"),
+    path("me/school/students/<int:pk>/attendance/", pv.MyAttendanceView.as_view(), name="school-my-attendance"),
+    path("me/school/students/<int:pk>/schedule/", pv.MyScheduleView.as_view(), name="school-my-schedule"),
+    path("me/school/students/<int:pk>/tuition/", pv.MyTuitionView.as_view(), name="school-my-tuition"),
 ]
