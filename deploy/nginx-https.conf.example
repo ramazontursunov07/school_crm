@@ -1,0 +1,69 @@
+# Nginx + HTTPS (Let's Encrypt). Nusxa: /etc/nginx/conf.d/school_crm.conf
+# Tartib: 1) deploy/nginx.conf.example (faqat 80-port) bilan ishga tushiring, 2) sertifikat oling:
+#   sudo certbot certonly --webroot -w /var/www/certbot -d example.uz
+# 3) shu faylga almashtiring, `nginx -t && systemctl reload nginx`. Yangilash: certbot timer o'zi qiladi.
+# .env da: DJANGO_BEHIND_PROXY=True, NUM_PROXIES=1, DJANGO_CSRF_TRUSTED_ORIGINS=https://example.uz
+# HSTS dan keyin brauzerlar HTTP'ga umuman qaytmaydi: avval DJANGO_HSTS_SECONDS=3600 bilan sinang.
+# Django ham HSTS yuboradi; shu yerdagi sarlavha statik/xato javoblar uchun (qiymatlar mos bo'lsin).
+# Nginx (server oldida turadi, HTTPS 9-bosqich 4-qadamda). Nusxa: /etc/nginx/conf.d/school_crm.conf
+# Konteyner faqat 127.0.0.1:8000 da tinglaydi, tashqariga faqat nginx chiqadi.
+
+# So'rovlar chastotasi: Django throttle'ga qo'shimcha, eng tashqi qatlam (IP bo'yicha).
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=auth:10m rate=5r/m;
+
+# HTTP -> HTTPS (certbot tekshiruvi bundan mustasno)
+server {
+    listen 80;
+    server_name example.uz;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name example.uz;          # o'zingiznikiga almashtiring
+
+    ssl_certificate     /etc/letsencrypt/live/example.uz/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.uz/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Umumiy chegara: fayl yuklashdan boshqa hamma narsa uchun kichik.
+    # Django ham tekshiradi (JSON 1 MB, fayl 12 MB), lekin chunked so'rovni faqat nginx to'xtata oladi.
+    client_max_body_size 1m;
+    client_body_timeout 15s;
+    client_header_timeout 15s;
+    keepalive_timeout 30s;
+    server_tokens off;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # Yuklangan fayllar to'g'ridan-to'g'ri berilmaydi: faqat ruxsat tekshiradigan API orqali.
+    location /media/ { return 404; }
+
+    # Fayl yuklaydigan manzil: katta limit (Django: 12 MB, shundan oshmasin) va sekin yuklashga ruxsat.
+    location ~ ^/api/v1/organizations/\d+/materials/ {
+        client_max_body_size 12m;
+        client_body_timeout 60s;
+        limit_req zone=api burst=10 nodelay;
+        include /etc/nginx/proxy_school_crm.conf;
+    }
+
+    # Kirish, ro'yxatdan o'tish, parolni tiklash: qattiq cheklov.
+    location ~ ^/api/v1/auth/ {
+        limit_req zone=auth burst=10 nodelay;
+        include /etc/nginx/proxy_school_crm.conf;
+    }
+
+    location / {
+        limit_req zone=api burst=40 nodelay;
+        include /etc/nginx/proxy_school_crm.conf;
+    }
+}

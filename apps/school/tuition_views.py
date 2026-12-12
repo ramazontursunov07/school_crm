@@ -8,6 +8,8 @@ from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.services import log_action
+from apps.core.exports import ExportThrottle, csv_response
 from apps.organizations import roles
 
 from . import tuition as svc
@@ -52,6 +54,21 @@ def _contracts(org):
 
 def _payments(org):
     return SchoolPayment.objects.filter(organization=org).select_related("student", "contract")
+
+
+def _filtered_payments(org, p):
+    qs = _payments(org)
+    for param, field in (("contract", "contract_id"), ("student", "student_id")):
+        if _int(p, param) is not None:
+            qs = qs.filter(**{field: _int(p, param)})
+    for param in ("status", "method"):
+        if p.get(param):
+            qs = qs.filter(**{param: p[param]})
+    if _date(p, "start"):
+        qs = qs.filter(paid_on__gte=_date(p, "start"))
+    if _date(p, "end"):
+        qs = qs.filter(paid_on__lte=_date(p, "end"))
+    return qs
 
 
 class FeeListView(SchoolMixin, APIView):
@@ -160,19 +177,7 @@ class PaymentListCreateView(SchoolMixin, generics.ListCreateAPIView):
     permission_map = {"GET": VIEW, "POST": MANAGE}
 
     def get_queryset(self):
-        qs = _payments(self.organization)
-        p = self.request.query_params
-        for param, field in (("contract", "contract_id"), ("student", "student_id")):
-            if _int(p, param) is not None:
-                qs = qs.filter(**{field: _int(p, param)})
-        for param in ("status", "method"):
-            if p.get(param):
-                qs = qs.filter(**{param: p[param]})
-        if _date(p, "start"):
-            qs = qs.filter(paid_on__gte=_date(p, "start"))
-        if _date(p, "end"):
-            qs = qs.filter(paid_on__lte=_date(p, "end"))
-        return qs
+        return _filtered_payments(self.organization, self.request.query_params)
 
     @extend_schema(parameters=[OpenApiParameter("contract", int), OpenApiParameter("student", int),
                                OpenApiParameter("status", str), OpenApiParameter("method", str),
@@ -245,3 +250,53 @@ class FinanceSummaryView(SchoolMixin, APIView):
         if end < start:
             raise ValidationError({"end": ["Tugash sanasi boshlanishidan oldin bo'lmaydi."]})
         return Response(SchoolFinanceSummarySerializer(svc.summary(self.organization, start, end)).data)
+
+
+# --- CSV eksport -----------------------------------------------------------------
+
+
+class PaymentExportView(SchoolMixin, APIView):
+    """To'lovlar ro'yxati (ro'yxatdagi filtrlar bilan) CSV ko'rinishida."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": VIEW}
+    throttle_classes = [ExportThrottle]
+
+    @extend_schema(parameters=[OpenApiParameter("contract", int), OpenApiParameter("student", int),
+                               OpenApiParameter("status", str), OpenApiParameter("method", str),
+                               OpenApiParameter("start", str), OpenApiParameter("end", str)],
+                   responses={(200, "text/csv"): bytes})
+    def get(self, request, org_id):
+        qs = _filtered_payments(self.organization, request.query_params).order_by("paid_on", "id")
+        rows = [[p.paid_on, p.student.full_name, p.contract.number, p.amount, p.get_method_display(),
+                 p.get_status_display(), p.note, p.void_reason] for p in qs]
+        log_action(action="export.school_payments", organization=self.organization, actor=request.user,
+                   metadata={"rows": len(rows)}, request=request)
+        return csv_response("maktab-tolovlar.csv", ["Sana", "O'quvchi", "Shartnoma", "Summa", "Usul", "Holat",
+                                                    "Izoh", "Bekor qilish sababi"], rows)
+
+
+class DebtorsExportView(SchoolMixin, APIView):
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": VIEW}
+    throttle_classes = [ExportThrottle]
+
+    @extend_schema(parameters=[OpenApiParameter("year", int), OpenApiParameter("school_class", int),
+                               OpenApiParameter("q", str), OpenApiParameter("min_debt", str)],
+                   responses={(200, "text/csv"): bytes})
+    def get(self, request, org_id):
+        p = request.query_params
+        min_debt = None
+        if p.get("min_debt"):
+            try:
+                min_debt = Decimal(p["min_debt"])
+            except InvalidOperation:
+                raise ValidationError({"min_debt": ["Son kiriting."]})
+        data = svc.debtors(self.organization, year=_int(p, "year"), school_class=_int(p, "school_class"),
+                           q=p.get("q", "").strip(), min_debt=min_debt)
+        rows = [[r["student_name"], r["school_class_name"], r["number"], r["payer_name"], r["payer_phone"],
+                 r["months"], r["charged"], r["paid"], r["debt"]] for r in data]
+        log_action(action="export.school_debtors", organization=self.organization, actor=request.user,
+                   metadata={"rows": len(rows)}, request=request)
+        return csv_response("maktab-qarzdorlar.csv", ["O'quvchi", "Sinf", "Shartnoma", "To'lovchi", "Telefon", "Oylar",
+                                                      "Hisoblangan", "To'langan", "Qarz"], rows)

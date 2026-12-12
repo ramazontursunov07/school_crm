@@ -135,6 +135,7 @@ REST_FRAMEWORK = {
         "family_accept": "10/hour",
         "family_invite": "20/hour",
         "school_claim": "10/hour",
+        "export": "30/hour",
         "public_catalog": "120/min",
         "review_write": "30/hour",
         "saved_write": "120/hour",
@@ -282,6 +283,13 @@ DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
 API_MAX_JSON_BODY = 1 * 1024 * 1024
 API_MAX_UPLOAD_BODY = 12 * 1024 * 1024  # 5 MB fayl + zaxira
 
+# Antivirus (ClamAV, clamd). `CLAMAV_HOST` bo'sh bo'lsa tekshiruv o'chiq. `CLAMAV_REQUIRED=True` bo'lsa clamd ishlamaganda
+# yuklash 503 bilan to'xtaydi (aks holda fayl tekshirilmay qabul qilinadi va xato logga yoziladi).
+CLAMAV_HOST = os.getenv("CLAMAV_HOST", "")
+CLAMAV_PORT = int(os.getenv("CLAMAV_PORT", "3310"))
+CLAMAV_TIMEOUT = float(os.getenv("CLAMAV_TIMEOUT", "10"))
+CLAMAV_REQUIRED = os.getenv("CLAMAV_REQUIRED", "False") == "True"
+
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
@@ -303,6 +311,9 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     # HSTS oldin 1 soat bilan sinab ko'riladi; hammasi to'g'ri ishlasa 31536000 (1 yil).
     SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "3600"))
+    # Faqat butun domen va barcha subdomenlar HTTPS'da ishlashiga ishonch bo'lsagina yoqing (qaytarib bo'lmaydi).
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("DJANGO_HSTS_INCLUDE_SUBDOMAINS", "False") == "True"
+    SECURE_HSTS_PRELOAD = os.getenv("DJANGO_HSTS_PRELOAD", "False") == "True"
     # Nginx/yuklama balansirovshchigi HTTPS'ni o'zi tugatsa, `X-Forwarded-Proto`
     # sarlavhasiga ishonish kerak. Aks holda SSL redirect cheksiz aylanadi.
     # FAQAT proksi bu sarlavhani o'zi qo'ysa yoqing.

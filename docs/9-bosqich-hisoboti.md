@@ -3,8 +3,8 @@
 ## Reja
 1. **Zaxira nusxa va tiklash, fayllar hajmi, cron** (shu qadam)
 2. **Redis ishlamay qolganda throttle xatti-harakati** (2-qadam bo'limi)
-3. Fayl yuklash xavfsizligi (web server limiti, antivirus) va hisobotlar eksporti
-4. HTTPS / AWS tozalash, yakuniy tekshiruv ro'yxati
+3. **Fayl yuklash xavfsizligi (web server limiti, antivirus) va hisobotlar eksporti** (3-qadam bo'limi)
+4. **HTTPS, serverga joylash tekshiruvi, yakuniy ro'yxat** (4-qadam bo'limi, `docs/deploy-royxati.md`)
 
 ## 1-qadam: zaxira, tiklash, cron
 
@@ -65,4 +65,49 @@ Yangi `apps/core/cache.py` — `ResilientRedisCache` (`CACHES["default"]` shu ba
   Agar bunga qarshi bo'lsangiz, `login_*` throttle'lar uchun alohida qaror kerak.
 - Testlar `redis` paketisiz o'tkazib yuboriladi; haqiqiy Redis bilan tekshiruv serverda (`docker compose stop redis`, login'ni sinab ko'ring, `docker compose start redis`) qo'lda qilinishi kerak.
 - Sandboxda Django o'rnatilmagan: bu qadamdagi testlar bu yerda ishga tushirilmadi, o'zingizda `python manage.py test tests.core.test_cache` bilan tekshiring.
+-
+
+## 3-qadam: antivirus, nginx limitlari, CSV eksport
+
+### Antivirus (ClamAV)
+- `apps/core/antivirus.py`: clamd'ning `INSTREAM` protokoli TCP orqali (qo'shimcha kutubxona yo'q). `validate_upload()` ning **oxirida** chaqiriladi: avval arzon tekshiruvlar
+  (kengaytma, signatura, hajm, PDF/Office tarkibi), faqat o'tganlari clamd'ga boradi. Virus topilsa — `400` (`file` maydonida xato), log'ga faqat virus nomi yoziladi (fayl nomi emas).
+- **Yoqish:** `.env` da `CLAMAV_HOST=clamav`, so'ng `docker compose --profile antivirus up -d`. `CLAMAV_HOST` bo'sh bo'lsa tekshiruv o'chiq (lokal ishlash buzilmaydi).
+  `Docker-compose.yml` ga `clamav` xizmati qo'shildi (`profiles: [antivirus]`, virus bazasi `clamdb` hajmida; birinchi ishga tushishda baza yuklanishi uchun ~2 daqiqa kerak).
+- **clamd ishlamasa:** `CLAMAV_REQUIRED=False` (standart) — fayl qabul qilinadi, lekin `ERROR` log yoziladi (Redis uchun tanlangan fail-open bilan bir xil mantiq);
+  `CLAMAV_REQUIRED=True` — yuklash `503 antivirus_unavailable` bilan to'xtaydi. Tekshirilmagan fayl o'tmasligi muhim bo'lsa `True` qo'ying.
+- `python manage.py check_antivirus` — clamd tirikligini tekshiradi (ishlamasa xato bilan tugaydi); `deploy/crontab.example` ga 5 daqiqalik qator qo'shildi.
+- Fayl hajmi clamd'ning `StreamMaxLength` (standart 25 MB) chegarasidan kichik bo'lishi kerak: bizda 5 MB. Chegara oshsa clamd `ERROR` qaytaradi — bu «clamd ishlamayapti» deb hisoblanadi.
+
+### Web server (nginx) limitlari
+- `deploy/nginx.conf.example` va `deploy/proxy_school_crm.conf.example` (serverda `/etc/nginx/` ga nusxalanadi):
+  umumiy `client_max_body_size 1m`; fayl yuklaydigan `/api/v1/organizations/<id>/materials/` uchun `12m` (Django limiti bilan bir xil) va uzunroq `client_body_timeout`;
+  `limit_req`: umumiy API (20 so'rov/s, IP bo'yicha) va `auth/` (5/daqiqa); `/media/` tashqariga berilmaydi (fayllar faqat ruxsat tekshiradigan API orqali);
+  `server_tokens off`, xavfsizlik sarlavhalari. Django'ning `RequestSizeLimitMiddleware` faqat `Content-Length` ga tayanadi — chunked so'rovni faqat nginx to'xtata oladi, shuning uchun nginx shart.
+
+### CSV eksport
+- `apps/core/exports.py`: UTF-8 **BOM** (Excel o'zbekcha harflarni to'g'ri ochadi), ajratgich `;`, **CSV-inyeksiyadan himoya** (`=`, `+`, `-`, `@`, tab, CR bilan boshlanadigan matn oldiga `'` qo'yiladi;
+  sonlar tegilmaydi), `Content-Disposition: attachment`, `Cache-Control: no-store`, `nosniff`, ko'pi bilan 20 000 qator (oshsa filtr talab qilinadi).
+- **Endpointlar** (ruxsat — `payment.view`, ya'ni ko'rish ro'yxatidagi bilan bir xil; boshqa tashkilot ma'lumoti chiqmaydi):
+  `organizations/<id>/finance/payments/export/` va `finance/debtors/export/` (o'quv markazi, ro'yxatdagi filtrlar bilan);
+  `organizations/<id>/school/payments/export/` va `school/finance/debtors/export/` (maktab). Har eksport auditga yoziladi (`export.*`, qatorlar soni) va soatiga 30 ta bilan cheklangan (`export` throttle).
+
+### Cheklovlar
+- Antivirus va nginx sozlamalari sandboxda haqiqiy clamd/nginx bilan sinalmadi (Docker yo'q): protokol soxta clamd serveri bilan testlangan, nginx konfigi serverda `nginx -t` bilan tekshirilishi kerak.
+- Eksport faqat to'lovlar va qarzdorlar uchun (hisobotlar, jurnal, ish haqi qaydnomasi eksporti keyingi qadamda kerak bo'lsa qo'shiladi); `.xlsx` yo'q (CSV Excel'da ochiladi).
+- Eksport throttle ham umumiy keshda (Redis); Redis o'chsa jarayon xotirasiga o'tadi (2-qadamdagidek).
+- Eslatma: eksport faylida shaxsiy ma'lumot (ism, telefon) bor; uni yuklab olgan xodim javobgarligi — tashkilot siyosati masalasi.
+- Testlar: jami 1114 ta, hammasi o'tdi (20 tasi yangi); `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 4-qadam: HTTPS, joylash tekshiruvi, yakuniy ro'yxat
+
+### Nima qilindi
+- `deploy/nginx-https.conf.example`: 80 -> 443 yo'naltirish, Let's Encrypt (certbot), TLS 1.2/1.3, HSTS.
+- `python manage.py check_production [--strict] [--no-db]`: sozlamalarni tekshiradi (DEBUG, SECRET_KEY, ALLOWED_HOSTS, CSRF origin, secure cookie, proksi va `NUM_PROXIES`, HSTS, DB paroli, Redis, MEDIA_ROOT, antivirus, SMS, email, webhook kalitlari, qo'llanmagan migratsiyalar). FAIL bo'lsa xato bilan tugaydi; sirlar qiymati chiqmaydi.
+- `DJANGO_HSTS_INCLUDE_SUBDOMAINS` va `DJANGO_HSTS_PRELOAD` (standart: o'chiq, chunki qaytarib bo'lmaydi). `check --deploy` ning 2 ogohlantirishi (W005, W021) faqat shularni yoqsangiz yo'qoladi.
+- `docs/deploy-royxati.md`: qo'lda bajariladigan yakuniy ro'yxat (server, HTTPS, sirlar, zaxira, ishlash, repo tozalash).
+
+### Cheklovlar
+- Repoda AWS'ga xos kod yo'q edi; "AWS tozalash" server/repo gigienasi deb tushunildi va ro'yxatga kirdi. AWS konsolidagi bandlarni kod tekshira olmaydi.
+- nginx/certbot sozlamalari va haqiqiy HTTPS sinab ko'rilmagan (muhitda nginx yo'q): `nginx -t` bilan tekshiring.
 - 

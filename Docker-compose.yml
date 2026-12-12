@@ -25,6 +25,20 @@ services:
       timeout: 3s
       retries: 10
 
+  # Antivirus (ixtiyoriy): docker compose --profile antivirus up -d, so'ng .env da CLAMAV_HOST=clamav
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["antivirus"]
+    restart: unless-stopped
+    volumes:
+      - clamdb:/var/lib/clamav   # virus bazasi qayta yuklanmasin
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+
   web:
     build: .
     restart: unless-stopped
@@ -53,3 +67,4 @@ volumes:
   pgdata:
   applogs:
   media:
+  clamdb:

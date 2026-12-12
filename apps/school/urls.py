@@ -89,6 +89,8 @@ urlpatterns = [
     path(O + "payments/<int:pk>/", f.PaymentDetailView.as_view(), name="school-payment-detail"),
     path(O + "payments/<int:pk>/void/", f.PaymentVoidView.as_view(), name="school-payment-void"),
     path(O + "finance/debtors/", f.DebtorsView.as_view(), name="school-debtors"),
+    path(O + "finance/debtors/export/", f.DebtorsExportView.as_view(), name="school-debtors-export"),
+    path(O + "payments/export/", f.PaymentExportView.as_view(), name="school-payment-export"),
     path(O + "finance/summary/", f.FinanceSummaryView.as_view(), name="school-finance-summary"),
     # --- 8-qadam: xodimlar, ish haqi, xarajatlar, hisobotlar ---
     path(O + "staff/", sv.StaffListView.as_view(), name="school-staff-list"),

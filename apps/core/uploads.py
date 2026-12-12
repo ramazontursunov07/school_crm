@@ -17,7 +17,7 @@ tushadigan JavaScript/Launch/OpenAction rad etiladi; docx/xlsx ichida shifrlanga
 OLE/ActiveX obyektlari, ichki arxivlar va zip-bomba rad etiladi.
 
 Cheklov: rasm to'liq dekodlanmaydi (Pillow yo'q); PDF tekshiruvi oddiy belgilar bo'yicha
-(obfuskatsiyalangan PDF'ni to'liq ushlamaydi). Antivirus tekshiruvi yo'q (9-bosqich).
+(obfuskatsiyalangan PDF'ni to'liq ushlamaydi). Antivirus: `apps/core/antivirus.py` (ClamAV, ixtiyoriy).
 Fayllarni foydalanuvchilarga qaytarishda `Content-Disposition: attachment` va
 `X-Content-Type-Options: nosniff` ishlatilsin.
 """
@@ -28,6 +28,8 @@ import uuid
 import zipfile
 
 from rest_framework.exceptions import ValidationError
+
+from .antivirus import scan_upload
 
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 MAX_FILENAME_LENGTH = 150
@@ -138,6 +140,7 @@ def validate_upload(file, *, kinds=("image", "document"), max_size=MAX_FILE_SIZE
         _check_image(file, ext)
     elif ext == ".pdf":
         _check_pdf(file)
+    scan_upload(file)  # oxirida: avval arzon tekshiruvlar, keyin antivirus
     return clean_name
 
 

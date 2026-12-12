@@ -8,6 +8,8 @@ from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.audit.services import log_action
+from apps.core.exports import ExportThrottle, csv_response
 from apps.organizations import roles
 
 from . import finance
@@ -25,6 +27,7 @@ from .schedule_views import _parse_date
 from .views import CrmMixin, PayrollMixin
 
 MAX_SUMMARY_DAYS = 366
+MAX_EXPORT_LIMIT = 20_000
 
 
 def _filters_date(qs, params, field):
@@ -42,6 +45,18 @@ _DATES = [OpenApiParameter("from", str), OpenApiParameter("to", str)]
 # --- To'lovlar -------------------------------------------------------------------
 
 
+def payments_queryset(organization, p):
+    qs = TuitionPayment.objects.filter(organization=organization).select_related("student", "group")
+    for name in ("student", "group"):
+        if p.get(name, "").isdigit():
+            qs = qs.filter(**{f"{name}_id": int(p[name])})
+    if p.get("method") in PayMethod.values:
+        qs = qs.filter(method=p["method"])
+    if p.get("status") in RecordStatus.values:
+        qs = qs.filter(status=p["status"])
+    return _filters_date(qs, p, "paid_at")
+
+
 class PaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.PAYMENT_VIEW, "POST": roles.PAYMENT_MANAGE}
 
@@ -49,16 +64,7 @@ class PaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
         return PaymentCreateSerializer if self.request.method == "POST" else TuitionPaymentSerializer
 
     def get_queryset(self):
-        qs = TuitionPayment.objects.filter(organization=self.organization).select_related("student", "group")
-        p = self.request.query_params
-        for name in ("student", "group"):
-            if p.get(name, "").isdigit():
-                qs = qs.filter(**{f"{name}_id": int(p[name])})
-        if p.get("method") in PayMethod.values:
-            qs = qs.filter(method=p["method"])
-        if p.get("status") in RecordStatus.values:
-            qs = qs.filter(status=p["status"])
-        return _filters_date(qs, p, "paid_at")
+        return payments_queryset(self.organization, self.request.query_params)
 
     @extend_schema(parameters=_DATES + [
         OpenApiParameter("student", int), OpenApiParameter("group", int),
@@ -210,3 +216,50 @@ class FinanceSummaryView(CrmMixin, APIView):
         data = finance.summary(self.organization, start, end)
         data["period"] = {"from": str(start), "to": str(end)}
         return Response(FinanceSummarySerializer(data).data)
+
+
+# --- CSV eksport -----------------------------------------------------------------
+
+
+class PaymentExportView(CrmMixin, APIView):
+    """To'lovlar ro'yxati (ro'yxatdagi filtrlar bilan) CSV ko'rinishida."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.PAYMENT_VIEW}
+    throttle_classes = [ExportThrottle]
+
+    @extend_schema(parameters=_DATES + [OpenApiParameter("student", int), OpenApiParameter("group", int),
+                                        OpenApiParameter("method", str, enum=PayMethod.values),
+                                        OpenApiParameter("status", str, enum=RecordStatus.values)],
+                   responses={(200, "text/csv"): bytes})
+    def get(self, request, org_id):
+        qs = payments_queryset(self.organization, request.query_params).order_by("paid_at", "id")
+        rows = [[p.paid_at, str(p.student), p.group.name, p.amount, p.get_method_display(), p.get_status_display(),
+                 p.note, p.void_reason] for p in qs]
+        log_action(action="export.crm_payments", organization=self.organization, actor=request.user,
+                   metadata={"rows": len(rows)}, request=request)
+        return csv_response("tolovlar.csv", ["Sana", "O'quvchi", "Guruh", "Summa", "Usul", "Holat", "Izoh",
+                                             "Bekor qilish sababi"], rows)
+
+
+class DebtorsExportView(CrmMixin, APIView):
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.PAYMENT_VIEW}
+    throttle_classes = [ExportThrottle]
+
+    @extend_schema(parameters=[OpenApiParameter("group", int), OpenApiParameter("q", str),
+                               OpenApiParameter("min_debt", str)], responses={(200, "text/csv"): bytes})
+    def get(self, request, org_id):
+        p = request.query_params
+        try:
+            min_debt = Decimal(p.get("min_debt") or "0")
+        except InvalidOperation:
+            raise ValidationError({"min_debt": ["Son kiriting."]})
+        data = finance.debtors(
+            self.organization, group_id=int(p["group"]) if p.get("group", "").isdigit() else None,
+            q=(p.get("q") or "").strip()[:100], min_debt=min_debt, limit=MAX_EXPORT_LIMIT)
+        rows = [[r["name"], r["phone"], r["debt"], "; ".join(f"{g['group_name']}: {g['debt']}" for g in r["groups"])]
+                for r in data["results"]]
+        log_action(action="export.crm_debtors", organization=self.organization, actor=request.user,
+                   metadata={"rows": len(rows)}, request=request)
+        return csv_response("qarzdorlar.csv", ["O'quvchi", "Telefon", "Qarz", "Guruhlar"], rows)
