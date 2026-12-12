@@ -4,6 +4,7 @@ from . import homework_views as h
 from . import journal_views as j
 from . import registry_views as r
 from . import timetable_views as t
+from . import tuition_views as f
 from . import views as v
 
 O = "organizations/<int:org_id>/school/"
@@ -71,4 +72,15 @@ urlpatterns = [
     path(O + "exams/", h.ExamListCreateView.as_view(), name="school-exam-list"),
     path(O + "exams/<int:pk>/", h.ExamDetailView.as_view(), name="school-exam-detail"),
     path(O + "exams/<int:pk>/results/", h.ExamResultsView.as_view(), name="school-exam-results"),
+    path(O + "fees/", f.FeeListView.as_view(), name="school-fee-list"),
+    path(O + "fees/<int:pk>/", f.FeeDetailView.as_view(), name="school-fee-detail"),
+    path(O + "contracts/", f.ContractListCreateView.as_view(), name="school-contract-list"),
+    path(O + "contracts/<int:pk>/", f.ContractDetailView.as_view(), name="school-contract-detail"),
+    path(O + "contracts/<int:pk>/terminate/", f.ContractTerminateView.as_view(), name="school-contract-terminate"),
+    path(O + "contracts/<int:pk>/statement/", f.ContractStatementView.as_view(), name="school-contract-statement"),
+    path(O + "payments/", f.PaymentListCreateView.as_view(), name="school-payment-list"),
+    path(O + "payments/<int:pk>/", f.PaymentDetailView.as_view(), name="school-payment-detail"),
+    path(O + "payments/<int:pk>/void/", f.PaymentVoidView.as_view(), name="school-payment-void"),
+    path(O + "finance/debtors/", f.DebtorsView.as_view(), name="school-debtors"),
+    path(O + "finance/summary/", f.FinanceSummaryView.as_view(), name="school-finance-summary"),
 ]

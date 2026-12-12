@@ -625,3 +625,114 @@ class SchoolExamResult(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["exam", "student"], name="one_exam_result_per_student"),
         ]
+
+
+# --- Shartnomalar, o'qish haqi va to'lovlar (7-bosqich, 7-qadam) ------------------------
+
+
+class TuitionFee(models.Model):
+    """O'quv yili va sinf darajasi uchun oylik o'qish haqi (shartnomada summa berilmasa shundan olinadi)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    year = models.ForeignKey(AcademicYear, on_delete=models.CASCADE, related_name="fees")
+    level = models.ForeignKey(GradeLevel, on_delete=models.CASCADE, related_name="fees")
+    monthly_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["year_id", "level__ordinal"]
+        constraints = [
+            models.UniqueConstraint(fields=["year", "level"], name="school_one_fee_per_year_level"),
+            models.CheckConstraint(condition=Q(monthly_amount__gt=0), name="school_fee_positive"),
+        ]
+
+
+class SchoolContractStatus(models.TextChoices):
+    ACTIVE = "active", "Amalda"
+    TERMINATED = "terminated", "Bekor qilingan"
+
+
+class SchoolContract(models.Model):
+    """O'quvchi bilan o'quv yiliga tuzilgan shartnoma. Qarz shundan hisoblanadi (saqlanmaydi)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="school_contracts")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="contracts")
+    year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="contracts")
+    number = models.CharField(max_length=30)
+    payer_name = models.CharField(max_length=200, blank=True)
+    payer_phone = models.CharField(max_length=30, blank=True)
+    monthly_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    start_month = models.DateField()  # oyning 1-sanasi
+    end_month = models.DateField()  # oyning 1-sanasi (shu oy ham hisoblanadi)
+    status = models.CharField(max_length=12, choices=SchoolContractStatus.choices,
+                              default=SchoolContractStatus.ACTIVE)
+    signed_on = models.DateField()
+    terminated_on = models.DateField(null=True, blank=True)
+    termination_reason = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-year_id", "number"]
+        indexes = [models.Index(fields=["organization", "year", "status"], name="school_contract_org_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "year", "number"], name="school_unique_contract_number"),
+            models.UniqueConstraint(fields=["student", "year"], condition=Q(status="active"),
+                                    name="school_one_active_contract"),
+            models.CheckConstraint(condition=Q(monthly_amount__gt=0), name="school_contract_amount_positive"),
+            models.CheckConstraint(condition=Q(discount_percent__gte=0, discount_percent__lte=100),
+                                   name="school_contract_discount_range"),
+            models.CheckConstraint(condition=Q(end_month__gte=models.F("start_month")),
+                                   name="school_contract_months_ordered"),
+            models.CheckConstraint(condition=Q(status="active") | Q(terminated_on__isnull=False),
+                                   name="school_contract_terminated_has_date"),
+        ]
+
+
+class SchoolPaymentStatus(models.TextChoices):
+    VALID = "valid", "Amalda"
+    VOIDED = "voided", "Bekor qilingan"
+
+
+class SchoolPaymentMethod(models.TextChoices):
+    CASH = "cash", "Naqd"
+    CARD = "card", "Karta"
+    TRANSFER = "transfer", "Bank o'tkazmasi"
+    OTHER = "other", "Boshqa"
+
+
+class SchoolPayment(models.Model):
+    """Shartnoma bo'yicha to'lov. O'chirilmaydi: xato bo'lsa sabab bilan bekor qilinadi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    contract = models.ForeignKey(SchoolContract, on_delete=models.PROTECT, related_name="payments")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="payments")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=10, choices=SchoolPaymentMethod.choices, default=SchoolPaymentMethod.CASH)
+    paid_on = models.DateField()
+    note = models.CharField(max_length=300, blank=True)
+    client_ref = models.CharField(max_length=64, blank=True)
+    status = models.CharField(max_length=10, choices=SchoolPaymentStatus.choices, default=SchoolPaymentStatus.VALID)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="+")
+    void_reason = models.CharField(max_length=300, blank=True)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-paid_on", "-id"]
+        indexes = [
+            models.Index(fields=["organization", "paid_on"], name="school_pay_org_paid_idx"),
+            models.Index(fields=["contract", "status"], name="school_pay_contract_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="school_pay_amount_positive"),
+            models.UniqueConstraint(fields=["organization", "client_ref"], condition=~Q(client_ref=""),
+                                    name="school_pay_unique_client_ref"),
+            models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
+                                   name="school_pay_voided_has_time"),
+        ]
+        

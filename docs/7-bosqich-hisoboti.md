@@ -134,4 +134,25 @@ o'quv markazi uchun `403 not_private_school`, o'quv markazi CRM'i (`apps/crm`) m
 - **Cheklovlar:** fayl biriktirish (rasm/PDF) 9-bosqichdagi fayl saqlash bilan qo'shiladi; bitta kunda sinfga beriladigan vazifalar soni cheklanmagan; imtihon jadvali bo'yicha
   o'qituvchi/xona to'qnashuvi tekshirilmaydi (xona faqat belgi sifatida); ota-onaga vazifa/baho haqida xabar 8-bosqichda.
 - Testlar: jami 970 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
+
+## 7-qadam: shartnomalar, o'qish haqi va qarzdorlik
+
+- **O'qish haqi** (`school/fees/`): o'quv yili + sinf darajasi uchun oylik summa (`PUT` — yaratadi yoki yangilaydi, `DELETE`). Faqat egasi va direktor. Shartnomada summa berilmasa shundan olinadi.
+- **Shartnoma** (`school/contracts/`): o'quvchi + o'quv yili, avtomatik raqam (`SH-2026-0001`) yoki qo'lda, to'lovchi ismi/telefoni, oylik summa, chegirma foizi, boshlanish va tugash oyi
+  (standart — o'quv yili chegarasi). Bir o'quvchida bir yilda **bitta amaldagi** shartnoma (`active_contract_exists`). `PATCH` — summa/chegirma/to'lovchi/oylar (faqat amaldagi).
+  `contracts/<id>/terminate/` — bekor qilish (sana, sabab): shundan keyingi oylar hisoblanmaydi, yangi shartnoma tuzish mumkin.
+- **Qarz saqlanmaydi, hisoblanadi:** boshlanish oyidan (tugash/bekor qilingan oy yoki joriy oygacha, shu oy ham) to'liq kalendar oylari × (oylik summa − chegirma, tiyingacha yaxlitlanadi) − amaldagi
+  to'lovlar. Ortiqcha to'lov `prepaid` sifatida ko'rinadi. `contracts/<id>/` — qoldiq; `contracts/<id>/statement/` — oylar kesimida (to'lovlar eng eski oydan yopiladi) va to'lovlar ro'yxati.
+- **To'lovlar** (`school/payments/`): summa > 0, usul (naqd/karta/o'tkazma/boshqa), sana (kelajakda bo'lmaydi), izoh, `client_ref` — takroriy so'rovdan himoya (qayta yuborilsa `200` va avvalgi
+  to'lov; boshqa summa/shartnoma bo'lsa `409 client_ref_mismatch`). To'lov o'chirilmaydi: `payments/<id>/void/` sabab bilan bekor qiladi (`already_voided` — 409), egasi va direktorga
+  bildirishnoma boradi (bekor qilgan o'zidan tashqari), audit yoziladi.
+- **Hisobotlar:** `finance/debtors/?year=&school_class=&q=&min_debt=&limit=` — qarzdorlar (katta qarzdan boshlab); `finance/summary/?start=&end=` — davr tushumi: usullar, oylar, sinflar kesimida,
+  bekor qilinganlar alohida (tushumga kirmaydi).
+- **Ruxsatlar:** mavjud moliya huquqlari: ko'rish va qarzdorlar — `payment.view`; shartnoma va to'lov yozish — `payment.manage` (administrator, hisobchi, direktor, egasi); to'lovni bekor qilish —
+  `payment.void` (hisobchi, direktor, egasi; administrator emas); tushum hisoboti — `finance.report`; o'qish haqini belgilash — `school.settings`. Yozish obunani talab qiladi.
+- **Parallel xavfsizlik:** shartnoma yaratish/o'zgartirish tashkilot qulfi ostida, bitta amaldagi shartnoma bazadagi noyoblik bilan himoyalangan; bir xil `client_ref` bilan parallel to'lov faqat bitta yozuv
+  yaratadi; parallel bekor qilish faqat bir marta ishlaydi — testlarda tekshirilgan.
+- **Cheklovlar:** qo'shimcha to'lovlar (kitob, forma, ro'yxatdan o'tish) va qarz eslatmasi (SMS/push) 8-bosqichda; onlayn to'lov (Payme/Click) yo'q; shartnoma PDF/chop etish 9-bosqichdagi fayl
+  saqlash bilan; oylik summa o'zgarsa, o'tgan oylar ham yangi summa bilan hisoblanadi (tarix saqlanmaydi).
+- Testlar: jami 995 ta, hammasi o'tdi; `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 
