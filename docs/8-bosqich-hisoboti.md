@@ -23,4 +23,21 @@
 - **Admin:** `OutboxMessage` ro'yxati (matn va manzil adminda ko'rsatilmaydi).
 - **Cheklovlar:** Eskiz API'si ushbu muhitda haqiqiy akkaunt bilan sinalmagan (so'rovlar sinov uchun almashtirilgan) — ulashdan keyin bitta sinov SMS yuborib tekshiring;
   yetkazib berish hisoboti (callback) va balans nazorati yo'q; foydalanuvchi xabar turlarini o'chirib qo'yishi (sozlama) 2-qadamda; push-bildirishnoma yo'q.
+-
+
+## 2-qadam: hodisalar bo'yicha xabarlar
+
+- **Modul:** `apps/notifications/events.py`. Hamma xabar `outbox.enqueue` orqali navbatga tushadi (yuborishni `process_outbox` bajaradi) va `dedupe_key` bilan himoyalangan:
+  buyruq necha marta ishga tushsa ham bir xabar bir marta ketadi. Modul xato ko'tarmaydi (davomat belgilash kabi asosiy amal buzilmaydi); bitta tashkilotdagi xato boshqalarni to'xtatmaydi.
+- **Obuna/sinov tugashi:** muddat tugashiga 3 kundan kam qolganda, va yana 1 kundan kam qolganda — egasi va direktorga ilova ichida + tasdiqlangan emailga (har bosqich bir martadan).
+  Bekor qilingan yoki allaqachon uzaytirilgan obunaga yuborilmaydi.
+- **Reklama tugashi:** faol reklama tugashiga 2 kundan kam qolganda — egasi va direktorga (ilova ichida + email), bir marta.
+- **Maktab: qarz eslatmasi (SMS):** amaldagi shartnomasi bo'yicha qarzi bor o'quvchining to'lovchisiga (`payer_phone`), u bo'lmasa ota-onasiga (ko'pi bilan 2 raqam) — **oyiga bir marta**.
+- **Maktab: sababsiz kelmaganlik (SMS):** davomatda o'quvchi birinchi marta «kelmadi» deb belgilansa, ota-onasiga SMS (`dars sanasi, fan`). Holat qayta o'zgartirilsa ham bitta dars uchun
+  ikkinchi SMS ketmaydi. Kechagi kundan eski darsni belgilash xabar yubormaydi. «Sababli» va «kechikdi» xabar yubormaydi.
+- **Sozlama:** `school/settings/` ga `notify_absence` va `notify_debt` qo'shildi (**standart o'chiq** — SMS pul sarflaydi va ota-onani ogohlantirmasdan yuborilmasligi kerak). Faqat egasi va direktor o'zgartiradi.
+- **Buyruq:** `python manage.py send_event_messages` — hammasini navbatga qo'yadi. **Kuniga bir marta** ishga tushiriladi (9-bosqichda jadvalga qo'yiladi); `process_outbox` — har daqiqa.
+- **Cheklovlar:** o'quv markazi (CRM) qarz eslatmasi va shikoyat xabarlari hozircha yo'q (markazda SMS sozlamasi yo'q — alohida qaror kerak); foydalanuvchi xabar turlarini o'chirib qo'yishi va
+  ota-onaning SMS'dan voz kechishi yo'q; xabar matni qat'iy (o'zgartirib bo'lmaydi); qarz eslatmasi kuni sozlanmaydi (oyning birinchi ishga tushishida ketadi).
+- Testlar: jami 1054 ta, hammasi o'tdi (16 tasi yangi: `tests/notifications/test_events.py`); `makemigrations --check` va `spectacular --fail-on-warn` toza.
 - 

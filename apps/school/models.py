@@ -36,6 +36,9 @@ class SchoolSettings(models.Model):
     school_week_days = models.PositiveSmallIntegerField(default=6)
     lesson_minutes = models.PositiveSmallIntegerField(default=45)
     currency = models.CharField(max_length=3, default="UZS")
+    # Ota-onaga SMS yuborish (standart o'chiq: pul sarflaydi, egasi o'zi yoqadi)
+    notify_absence = models.BooleanField("kelmaganlik haqida SMS", default=False)
+    notify_debt = models.BooleanField("qarz eslatmasi SMS", default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

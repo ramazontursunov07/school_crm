@@ -30,7 +30,8 @@ class SettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = SchoolSettings
         fields = ["country", "grading_scale", "grading_scale_info", "pass_score", "period_type",
-                  "school_week_days", "lesson_minutes", "currency", "apply_preset", "updated_at"]
+                  "school_week_days", "lesson_minutes", "currency", "notify_absence", "notify_debt", "apply_preset",
+                  "updated_at"]
         read_only_fields = ["grading_scale_info", "updated_at"]
         extra_kwargs = {
             "pass_score": {"min_value": Decimal("0"), "max_value": Decimal("1000")},

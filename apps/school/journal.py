@@ -8,6 +8,7 @@
 """
 
 from collections import defaultdict
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
@@ -25,6 +26,7 @@ from .models import (
     Holiday,
     JournalLessonStatus,
     SchoolAttendance,
+    SchoolAttendanceStatus,
     SchoolGrade,
     SchoolGradeKind,
     SchoolLesson,
@@ -206,9 +208,12 @@ def mark_attendance(*, lesson, user, role, records, default_status=None, request
         if sid not in students:
             raise ValidationError({"records": [f"{r['student'].full_name} bu sanada sinfda emas."]})
     existing = {a.student_id: a for a in SchoolAttendance.objects.filter(lesson=obj)}
+    newly_absent = []
     for r in records:
         sid = r["student"].pk
         a = existing.get(sid)
+        if r["status"] == SchoolAttendanceStatus.ABSENT and (a is None or a.status != r["status"]):
+            newly_absent.append(sid)
         if a is None:
             a = SchoolAttendance(lesson=obj, student_id=sid)
         a.status, a.note, a.marked_by = r["status"], r.get("note", ""), user
@@ -219,11 +224,17 @@ def mark_attendance(*, lesson, user, role, records, default_status=None, request
             if sid not in existing:
                 a = SchoolAttendance.objects.create(lesson=obj, student_id=sid, status=default_status, marked_by=user)
                 existing[sid] = a
+                if default_status == SchoolAttendanceStatus.ABSENT:
+                    newly_absent.append(sid)
     if obj.status == JournalLessonStatus.SCHEDULED:
         obj.status = JournalLessonStatus.HELD
         obj.save(update_fields=["status", "updated_at"])
     log_action(action="attendance.marked", organization=obj.organization, actor=user, target=obj,
                metadata={"records": len(records), "default": default_status or ""}, request=request)
+    if newly_absent and obj.date >= today() - timedelta(days=1):  # eski darsni qayta belgilash ota-onani bezovta qilmasin
+        from apps.notifications.events import absence_alerts
+
+        absence_alerts(lesson=obj, student_ids=newly_absent)
     return [(s, existing.get(s.pk)) for s in students.values()]
 
 
