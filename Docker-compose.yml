@@ -33,6 +33,7 @@ services:
       DB_HOST: db
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/1
+      MEDIA_ROOT: /var/lib/school_crm/media
     depends_on:
       db:
         condition: service_healthy
@@ -46,7 +47,9 @@ services:
       - "127.0.0.1:8000:8000"   # faqat serverning o'zidan; tashqariga nginx chiqaradi
     volumes:
       - applogs:/app/logs
+      - media:/var/lib/school_crm/media   # yuklangan fayllar qayta qurishda yo'qolmasin
 
 volumes:
   pgdata:
   applogs:
+  media:

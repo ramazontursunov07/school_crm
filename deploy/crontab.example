@@ -1,0 +1,15 @@
+# Server crontab (crontab -e). Yo'lni o'zingizniki bilan almashtiring: /srv/school_crm
+SHELL=/bin/sh
+PROJ=/srv/school_crm
+
+# Zaxira: har kuni 03:00
+0 3 * * *   cd $PROJ && sh deploy/backup.sh >> logs/backup.log 2>&1
+
+# Xabarlar navbati (SMS/email): har daqiqa
+* * * * *   cd $PROJ && docker compose exec -T web python manage.py process_outbox >> logs/cron.log 2>&1
+
+# Hodisa xabarlari (qarz, davomat eslatmalari): har 15 daqiqa
+*/15 * * * * cd $PROJ && docker compose exec -T web python manage.py send_event_messages >> logs/cron.log 2>&1
+
+# Sinov muddati tugaganlarni yopish: har soat
+5 * * * *   cd $PROJ && docker compose exec -T web python manage.py expire_trials >> logs/cron.log 2>&1

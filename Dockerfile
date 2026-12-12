@@ -1,4 +1,3 @@
-
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,7 +11,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Oddiy foydalanuvchi: konteyner root bo'lib ishlamasin.
-RUN useradd --create-home app && mkdir -p /app/logs && chown -R app /app
+RUN useradd --create-home app && mkdir -p /app/logs /var/lib/school_crm/media \
+    && chown -R app /app /var/lib/school_crm
 USER app
 
 # collectstatic uchun vaqtinchalik qiymatlar (haqiqiy sirlar imijga yozilmaydi).
