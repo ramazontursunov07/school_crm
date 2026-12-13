@@ -1,6 +1,7 @@
 """E'lon statistikasi: ko'rishlar va tashkilot uchun hisobotlar."""
 
 import hashlib
+import logging
 import re
 from datetime import datetime, time, timedelta
 
@@ -28,6 +29,8 @@ from .models import (
     SavedListing,
     Review,
 )
+
+logger = logging.getLogger(__name__)
 
 # Bir mehmon bir e'lonni soatiga bir marta "ko'rgan" hisoblanadi (sahifani yangilash
 # hisoblagichni oshirmaydi). IP bazaga yozilmaydi: kesh kaliti uchun xeshlanadi.
@@ -114,7 +117,7 @@ def record_view(request, listing):
             try:
                 cache.delete(key)
             except Exception:  # noqa: BLE001
-                pass
+                logger.warning("Ko'rish kaliti keshdan o'chirilmadi", exc_info=True)
         return False
 
 
