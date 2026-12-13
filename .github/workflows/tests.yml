@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: school_crm
+          POSTGRES_USER: school
+          POSTGRES_PASSWORD: school
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U school -d school_crm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-key
+      DJANGO_DEBUG: "False"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DB_NAME: school_crm
+      DB_USER: school
+      DB_PASSWORD: school
+      DB_HOST: localhost
+      DB_PORT: "5432"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt ruff
+      - name: Lint (ruff F)
+        run: ruff check --select F apps
+      - name: Migratsiyalar mos
+        run: python manage.py makemigrations --check --dry-run
+      - name: OpenAPI sxemasi
+        run: python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
+      - name: Testlar
+        run: python manage.py test
