@@ -95,4 +95,3 @@ class ResilientRedisCache(RedisCache):
 for _name in ("add", "get", "set", "touch", "delete", "get_many", "has_key", "incr", "set_many", "delete_many",
               "clear"):
     setattr(ResilientRedisCache, _name, _resilient(_name))
-    x

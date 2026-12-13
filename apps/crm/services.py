@@ -79,8 +79,8 @@ def update_student(*, student, user, data, request=None):
         _check_branch(organization, data["branch"])
     new_status = data.get("status")
     if (
-        new_status in (StudentStatus.ACTIVE, StudentStatus.PAUSED)
-        and student.status == StudentStatus.ARCHIVED
+            new_status in (StudentStatus.ACTIVE, StudentStatus.PAUSED)
+            and student.status == StudentStatus.ARCHIVED
     ):
         _check_student_limit(organization)  # arxivdan qaytarish ham limitga kiradi
     changes = {
@@ -173,7 +173,7 @@ def _check_assignee(organization, assignee):
     from apps.organizations.models import Membership
 
     if assignee is not None and not Membership.objects.filter(
-        user=assignee, organization=organization, is_active=True
+            user=assignee, organization=organization, is_active=True
     ).exists():
         raise ValidationError({"assigned_to": ["Bu foydalanuvchi tashkilot xodimi emas."]})
 
@@ -288,10 +288,6 @@ def lead_from_application(*, application, user, request=None):
 
 # --- Kurslar, guruhlar, qabul ----------------------------------------------------
 
-from datetime import date  # noqa: E402
-
-from django.utils import timezone  # noqa: E402
-
 from .models import (  # noqa: E402
     Course,
     Enrollment,
@@ -338,7 +334,7 @@ def _check_teacher(organization, teacher):
     from apps.organizations.models import Membership
 
     if teacher is not None and not Membership.objects.filter(
-        user=teacher, organization=organization, is_active=True
+            user=teacher, organization=organization, is_active=True
     ).exists():
         raise ValidationError({"teacher": ["Bu foydalanuvchi tashkilot xodimi emas."]})
 
@@ -391,7 +387,7 @@ def update_group(*, group, user, data, request=None):
             Organization.objects.select_for_update().get(pk=organization.pk)
             schedule.check_group_teacher_free(group, data["teacher"].pk)
     if group.status in (GroupStatus.FINISHED, GroupStatus.ARCHIVED) and data.get(
-        "status", group.status
+            "status", group.status
     ) in (GroupStatus.PLANNED, GroupStatus.ACTIVE):
         raise CrmConflict("group_closed", "Tugagan guruhni qayta ochib bo'lmaydi.")
     if data.get("capacity") is not None:
