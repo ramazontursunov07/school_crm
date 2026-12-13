@@ -6,7 +6,6 @@ from rest_framework import serializers
 from apps.organizations.models import Branch
 
 from .models import (
-    COUNTRY_CHOICES,
     AcademicYear,
     CurriculumItem,
     GradeLevel,

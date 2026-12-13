@@ -3,12 +3,10 @@ from rest_framework import serializers
 from apps.organizations.models import Branch
 
 from .models import (
-    Attendance,
     AttendanceStatus,
     Lesson,
     Room,
     ScheduleSlot,
-    Weekday,
 )
 
 

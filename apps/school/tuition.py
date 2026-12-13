@@ -22,7 +22,6 @@ from .models import (
     SchoolContractStatus,
     SchoolPayment,
     SchoolPaymentStatus,
-    SchoolStudent,
     SchoolStudentStatus,
     TuitionFee,
 )

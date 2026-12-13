@@ -1,6 +1,5 @@
 from datetime import timedelta
 
-from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
@@ -25,7 +24,7 @@ from .schedule_serializers import (
     SlotSerializer,
     StudentSummaryResponseSerializer,
 )
-from .views import CrmMixin, _q
+from .views import CrmMixin
 
 MAX_RANGE_DAYS = 62
 

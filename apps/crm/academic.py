@@ -19,7 +19,6 @@ from .models import (
     Grade,
     Homework,
     HomeworkResult,
-    Lesson,
     Material,
     Student,
 )

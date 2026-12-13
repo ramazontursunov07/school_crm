@@ -1,6 +1,5 @@
 """Pullik e'lonlar (reklama): API."""
 
-import hashlib
 import hmac
 import time
 

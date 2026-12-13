@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.organizations.models import Branch
 
-from .models import Expense, ExpenseCategory, Group, PayMethod, Student, TuitionPayment
+from .models import Expense, Group, PayMethod, Student, TuitionPayment
 
 MONEY = {"max_digits": 14, "decimal_places": 2}
 

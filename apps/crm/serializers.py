@@ -4,7 +4,7 @@ from rest_framework import serializers
 from apps.organizations.models import Branch
 
 from . import services
-from .models import Guardian, Lead, LeadStatus, Relation, Student, StudentGuardian, StudentStatus
+from .models import Guardian, Lead, LeadStatus, Relation, Student, StudentGuardian
 
 User = get_user_model()
 
@@ -104,7 +104,7 @@ class ConvertLeadSerializer(serializers.Serializer):
 
 # --- Kurslar, guruhlar, qabul ---------------------------------------------------
 
-from .models import Course, Enrollment, Group, GroupStatus  # noqa: E402
+from .models import Course, Enrollment, Group  # noqa: E402
 
 
 class CourseSerializer(serializers.ModelSerializer):

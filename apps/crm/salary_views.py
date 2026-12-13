@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from apps.organizations import roles
 
 from . import salary
-from .models import RecordStatus, SalaryKind, SalaryPayment, SalaryPaymentKind, SalaryScheme, SalarySheet, SheetStatus
+from .models import RecordStatus, SalaryPayment, SalaryPaymentKind, SalaryScheme, SalarySheet, SheetStatus
 from .salary_serializers import (
     GenerateResultSerializer,
     SheetGenerateSerializer,

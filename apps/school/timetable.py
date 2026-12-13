@@ -14,7 +14,6 @@ from django.db import IntegrityError, transaction
 from rest_framework.exceptions import ValidationError
 
 from apps.audit.services import log_action
-from apps.organizations.models import Branch
 
 from .models import (
     AcademicYear,

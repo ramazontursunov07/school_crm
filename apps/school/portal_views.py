@@ -34,7 +34,6 @@ from .models import (
 from .portal_serializers import (
     SchoolAccessCodeCreateSerializer,
     SchoolAccessCodeSerializer,
-    SchoolAccessLinkSerializer,
     SchoolAccessOverviewSerializer,
     SchoolClaimSerializer,
     SchoolMyAttendanceSerializer,

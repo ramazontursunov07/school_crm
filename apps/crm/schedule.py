@@ -18,7 +18,6 @@ from apps.organizations.models import Organization
 from .models import (
     Attendance,
     AttendanceStatus,
-    Enrollment,
     Group,
     GroupStatus,
     Lesson,

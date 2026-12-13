@@ -9,7 +9,7 @@ Hamma amallar `moderation.py` xizmatlari orqali o'tadi va tarixga (audit) yozila
 
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import generics, serializers, status
+from rest_framework import generics, serializers
 
 from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import BasePermission, IsAuthenticated

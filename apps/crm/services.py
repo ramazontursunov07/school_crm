@@ -10,7 +10,6 @@ from apps.billing import services as billing
 from apps.organizations.models import Organization
 
 from .models import (
-    OPEN_LEAD_STATUSES,
     Guardian,
     Lead,
     LeadSource,
