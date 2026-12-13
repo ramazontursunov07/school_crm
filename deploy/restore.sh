@@ -21,7 +21,8 @@ $DC stop web
 $DC exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$DB_FILE"
 
 if [ -n "$MEDIA_FILE" ]; then
-  $DC run --rm --no-deps -T web sh -c 'rm -rf /var/lib/school_crm/media && tar -xzf - -C /var/lib/school_crm' < "$MEDIA_FILE"
+  # Hajm (mount) ning o'zini o'chirib bo'lmaydi: faqat ichidagini tozalaymiz, keyin arxivni ochamiz.
+  $DC run --rm --no-deps -T web sh -c 'find /var/lib/school_crm/media -mindepth 1 -delete && tar -xzf - -C /var/lib/school_crm' < "$MEDIA_FILE"
 fi
 
 $DC start web
