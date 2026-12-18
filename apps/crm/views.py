@@ -33,6 +33,19 @@ class CrmMixin(OrganizationScopedMixin):
                 "Bu bo'lim faqat o'quv markazlari uchun.", code="not_learning_center"
             )
 
+    # Filialga biriktirilgan xodim faqat o'z filiali o'quvchilari/ota-onalarini ko'radi.
+    def students(self):
+        return self.branch_scope(Student.objects.filter(organization=self.organization))
+
+    def guardians(self):
+        qs = Guardian.objects.filter(organization=self.organization)
+        branch_id = self.forced_branch_id
+        if branch_id:
+            # O'z filiali o'quvchisiga bog'langan yoki hali hech kimga bog'lanmagan ota-ona.
+            qs = qs.filter(Q(student_links__student__branch_id=branch_id)
+                           | Q(student_links__isnull=True)).distinct()
+        return qs
+
 
 class PayrollMixin(OrganizationScopedMixin):
     """Ish haqi va xarajatlar: o'quv markazi ham, xususiy maktab ham foydalanadi.
@@ -63,7 +76,7 @@ class StudentListCreateView(CrmMixin, generics.ListCreateAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Student.objects.filter(organization=self.organization).prefetch_related(
+        qs = self.students().prefetch_related(
             "guardian_links__guardian"
         )
         p = self.request.query_params
@@ -79,7 +92,7 @@ class StudentListCreateView(CrmMixin, generics.ListCreateAPIView):
         return qs
 
     def perform_create(self, serializer):
-        data = dict(serializer.validated_data)
+        data = self.enforce_branch(dict(serializer.validated_data))
         data["status"] = StudentStatus.ACTIVE
         serializer.instance = services.create_student(
             organization=self.organization, user=self.request.user, data=data, request=self.request)
@@ -91,12 +104,13 @@ class StudentDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.STUDENT_VIEW, "PATCH": roles.STUDENT_MANAGE}
 
     def get_queryset(self):
-        return Student.objects.filter(organization=self.organization).prefetch_related(
+        return self.students().prefetch_related(
             "guardian_links__guardian")
 
     def perform_update(self, serializer):
+        data = self.enforce_branch(dict(serializer.validated_data), current=serializer.instance)
         services.update_student(student=serializer.instance, user=self.request.user,
-                                data=serializer.validated_data, request=self.request)
+                                data=data, request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
@@ -109,7 +123,7 @@ class StudentGuardianListView(CrmMixin, APIView):
 
     @extend_schema(request=LinkGuardianSerializer, responses={201: StudentGuardianSerializer})
     def post(self, request, org_id, pk):
-        student = get_object_or_404(Student, pk=pk, organization=self.organization)
+        student = get_object_or_404(self.students(), pk=pk)
         data = LinkGuardianSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         guardian = Guardian.objects.filter(
@@ -128,7 +142,7 @@ class StudentGuardianDetailView(CrmMixin, APIView):
 
     @extend_schema(responses={204: None})
     def delete(self, request, org_id, pk, guardian_id):
-        student = get_object_or_404(Student, pk=pk, organization=self.organization)
+        student = get_object_or_404(self.students(), pk=pk)
         if not services.unlink_guardian(student=student, guardian_id=guardian_id,
                                         user=request.user, request=request):
             raise NotFound("Bog'lanish topilmadi.")
@@ -147,7 +161,7 @@ class GuardianListCreateView(CrmMixin, generics.ListCreateAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Guardian.objects.filter(organization=self.organization).prefetch_related("student_links")
+        qs = self.guardians().prefetch_related("student_links")
         if _q(self.request.query_params):
             q = _q(self.request.query_params)
             qs = qs.filter(Q(full_name__icontains=q) | Q(phone__icontains=q))
@@ -165,7 +179,7 @@ class GuardianDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.STUDENT_VIEW, "PATCH": roles.STUDENT_MANAGE}
 
     def get_queryset(self):
-        return Guardian.objects.filter(organization=self.organization).prefetch_related("student_links")
+        return self.guardians().prefetch_related("student_links")
 
     def perform_update(self, serializer):
         services.update_guardian(guardian=serializer.instance, user=self.request.user,
@@ -185,7 +199,7 @@ class LeadListCreateView(CrmMixin, generics.ListCreateAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Lead.objects.filter(organization=self.organization)
+        qs = self.branch_scope(Lead.objects.filter(organization=self.organization))
         p = self.request.query_params
         if p.get("status"):
             qs = qs.filter(status=p["status"])
@@ -198,7 +212,7 @@ class LeadListCreateView(CrmMixin, generics.ListCreateAPIView):
         return qs
 
     def perform_create(self, serializer):
-        data = dict(serializer.validated_data)
+        data = self.enforce_branch(dict(serializer.validated_data))
         data["status"] = "new"
         serializer.instance = services.create_lead(
             organization=self.organization, user=self.request.user, data=data, request=self.request)
@@ -210,12 +224,13 @@ class LeadDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.LEAD_VIEW, "PATCH": roles.LEAD_MANAGE}
 
     def get_queryset(self):
-        return Lead.objects.filter(organization=self.organization)
+        return self.branch_scope(Lead.objects.filter(organization=self.organization))
 
     def perform_update(self, serializer):
+        data = self.enforce_branch(dict(serializer.validated_data), current=serializer.instance)
         serializer.instance = services.update_lead(
             lead=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+            data=data, request=self.request)
 
 
 class LeadConvertView(CrmMixin, APIView):
@@ -224,11 +239,12 @@ class LeadConvertView(CrmMixin, APIView):
 
     @extend_schema(request=ConvertLeadSerializer, responses={201: StudentSerializer})
     def post(self, request, org_id, pk):
-        lead = get_object_or_404(Lead, pk=pk, organization=self.organization)
+        lead = get_object_or_404(self.branch_scope(Lead.objects.filter(organization=self.organization)), pk=pk)
         data = ConvertLeadSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        values = self.enforce_branch(dict(data.validated_data), current=lead)
         _, student = services.convert_lead(
-            lead=lead, user=request.user, data=data.validated_data, request=request)
+            lead=lead, user=request.user, data=values, request=request)
         return Response(StudentSerializer(student).data, status=status.HTTP_201_CREATED)
 
 
@@ -243,6 +259,10 @@ class ApplicationToLeadView(CrmMixin, APIView):
         application = get_object_or_404(Application, pk=pk, organization=self.organization)
         lead, created = services.lead_from_application(
             application=application, user=request.user, request=request)
+        if lead.branch_id is None and self.forced_branch_id:
+            # Filialga biriktirilgan xodim yaratgan mijoz o'z filialiga tegishli bo'ladi.
+            lead.branch_id = self.forced_branch_id
+            lead.save(update_fields=["branch", "updated_at"])
         return Response(LeadSerializer(lead).data,
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
@@ -302,7 +322,8 @@ class _GroupScopeMixin(CrmMixin):
     """O'qituvchi faqat o'z guruhlarini ko'radi; boshqalar tashkilotning hammasini."""
 
     def groups(self):
-        qs = Group.objects.filter(organization=self.organization).select_related("course", "teacher")
+        qs = self.branch_scope(
+            Group.objects.filter(organization=self.organization).select_related("course", "teacher"))
         if self.membership.role == roles.Role.TEACHER:
             qs = qs.filter(teacher=self.request.user)
         return qs.annotate(
@@ -337,7 +358,8 @@ class GroupListCreateView(_GroupScopeMixin, generics.ListCreateAPIView):
     def perform_create(self, serializer):
         group = services.create_group(
             organization=self.organization, user=self.request.user,
-            data=dict(serializer.validated_data, status=GroupStatus.PLANNED), request=self.request)
+            data=dict(self.enforce_branch(dict(serializer.validated_data)), status=GroupStatus.PLANNED),
+            request=self.request)
         serializer.instance = self.groups().get(pk=group.pk)
 
 
@@ -350,8 +372,9 @@ class GroupDetailView(_GroupScopeMixin, generics.RetrieveUpdateAPIView):
         return self.groups()
 
     def perform_update(self, serializer):
+        data = self.enforce_branch(dict(serializer.validated_data), current=serializer.instance)
         services.update_group(group=serializer.instance, user=self.request.user,
-                              data=serializer.validated_data, request=self.request)
+                              data=data, request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
@@ -375,8 +398,7 @@ class GroupEnrollmentListView(_GroupScopeMixin, APIView):
         group = get_object_or_404(self.groups(), pk=pk)
         data = EnrollInputSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        student = get_object_or_404(Student, pk=data.validated_data["student"],
-                                    organization=self.organization)
+        student = get_object_or_404(self.students(), pk=data.validated_data["student"])
         enrollment = services.enroll_student(
             group=group, student=student, user=request.user, request=request,
             joined_at=data.validated_data.get("joined_at"),
@@ -409,6 +431,7 @@ class StudentEnrollmentListView(CrmMixin, APIView):
 
     @extend_schema(responses=EnrollmentSerializer(many=True))
     def get(self, request, org_id, pk):
-        student = get_object_or_404(Student, pk=pk, organization=self.organization)
-        qs = Enrollment.objects.filter(student=student).select_related("student", "group__course")
+        student = get_object_or_404(self.students(), pk=pk)
+        qs = self.branch_scope(Enrollment.objects.filter(student=student), "group__branch_id").select_related(
+            "student", "group__course")
         return Response(EnrollmentSerializer(qs, many=True).data)

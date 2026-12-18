@@ -32,7 +32,8 @@ class _AcademicMixin(_ScopeMixin):
     """Baho/vazifa/material: o'qituvchi faqat o'z guruhlari bo'yicha ishlaydi."""
 
     def scoped(self, model):
-        qs = model.objects.filter(group__organization=self.organization).select_related("group")
+        qs = self.branch_scope(model.objects.filter(group__organization=self.organization),
+                               "group__branch_id").select_related("group")
         return qs.filter(group__teacher=self.request.user) if self.is_teacher else qs
 
     def group_or_404(self, pk):
@@ -153,8 +154,9 @@ class StudentGradesView(_AcademicMixin, APIView):
 
     @extend_schema(responses=StudentGradeSerializer(many=True))
     def get(self, request, org_id, pk):
-        student = get_object_or_404(Student.objects.filter(organization=self.organization), pk=pk)
-        qs = Grade.objects.filter(student=student).select_related("assessment__group")
+        student = get_object_or_404(self.students(), pk=pk)
+        qs = self.branch_scope(Grade.objects.filter(student=student), "assessment__group__branch_id").select_related(
+            "assessment__group")
         if self.is_teacher:
             qs = qs.filter(assessment__group__teacher=request.user)
             if not student.enrollments.filter(group__teacher=request.user).exists():

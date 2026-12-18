@@ -45,8 +45,10 @@ _DATES = [OpenApiParameter("from", str), OpenApiParameter("to", str)]
 # --- To'lovlar -------------------------------------------------------------------
 
 
-def payments_queryset(organization, p):
+def payments_queryset(organization, p, branch_id=None):
     qs = TuitionPayment.objects.filter(organization=organization).select_related("student", "group")
+    if branch_id:
+        qs = qs.filter(group__branch_id=branch_id)
     for name in ("student", "group"):
         if p.get(name, "").isdigit():
             qs = qs.filter(**{f"{name}_id": int(p[name])})
@@ -64,7 +66,13 @@ class PaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
         return PaymentCreateSerializer if self.request.method == "POST" else TuitionPaymentSerializer
 
     def get_queryset(self):
-        return payments_queryset(self.organization, self.request.query_params)
+        return payments_queryset(self.organization, self.request.query_params, self.forced_branch_id)
+
+    def _check_payment_scope(self, data):
+        """Filialga biriktirilgan xodim faqat o'z filiali o'quvchisi va guruhi uchun to'lov qabul qiladi."""
+        branch_id = self.forced_branch_id
+        if branch_id and (data["student"].branch_id != branch_id or data["group"].branch_id != branch_id):
+            raise ValidationError({"student": ["O'quvchi yoki guruh topilmadi."]})
 
     @extend_schema(parameters=_DATES + [
         OpenApiParameter("student", int), OpenApiParameter("group", int),
@@ -77,6 +85,7 @@ class PaymentListCreateView(CrmMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = PaymentCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self._check_payment_scope(ser.validated_data)
         payment, created = finance.create_payment(
             organization=self.organization, user=request.user, data=dict(ser.validated_data), request=request)
         payment = self.get_queryset().get(pk=payment.pk)
@@ -89,7 +98,8 @@ class PaymentDetailView(CrmMixin, generics.RetrieveAPIView):
     permission_map = {"GET": roles.PAYMENT_VIEW}
 
     def get_queryset(self):
-        return TuitionPayment.objects.filter(organization=self.organization).select_related("student", "group")
+        return self.branch_scope(TuitionPayment.objects.filter(organization=self.organization),
+                                 "group__branch_id").select_related("student", "group")
 
 
 class PaymentVoidView(CrmMixin, APIView):
@@ -98,7 +108,8 @@ class PaymentVoidView(CrmMixin, APIView):
 
     @extend_schema(request=VoidSerializer, responses=TuitionPaymentSerializer)
     def post(self, request, org_id, pk):
-        payment = get_object_or_404(TuitionPayment.objects.filter(organization=self.organization), pk=pk)
+        payment = get_object_or_404(self.branch_scope(
+            TuitionPayment.objects.filter(organization=self.organization), "group__branch_id"), pk=pk)
         data = VoidSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         finance.void_payment(payment=payment, user=request.user, reason=data.validated_data["reason"], request=request)
@@ -114,7 +125,7 @@ class ExpenseListCreateView(PayrollMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.EXPENSE_VIEW, "POST": roles.EXPENSE_MANAGE}
 
     def get_queryset(self):
-        qs = Expense.objects.filter(organization=self.organization)
+        qs = self.branch_scope(Expense.objects.filter(organization=self.organization))
         p = self.request.query_params
         if p.get("category") in ExpenseCategory.values:
             qs = qs.filter(category=p["category"])
@@ -133,7 +144,7 @@ class ExpenseListCreateView(PayrollMixin, generics.ListCreateAPIView):
     def perform_create(self, serializer):
         serializer.instance = finance.create_expense(
             organization=self.organization, user=self.request.user,
-            data=dict(serializer.validated_data), request=self.request)
+            data=self.enforce_branch(dict(serializer.validated_data)), request=self.request)
 
 
 class ExpenseDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
@@ -142,11 +153,12 @@ class ExpenseDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.EXPENSE_VIEW, "PATCH": roles.EXPENSE_MANAGE}
 
     def get_queryset(self):
-        return Expense.objects.filter(organization=self.organization)
+        return self.branch_scope(Expense.objects.filter(organization=self.organization))
 
     def perform_update(self, serializer):
         finance.update_expense(expense=serializer.instance, user=self.request.user,
-                               data=dict(serializer.validated_data), request=self.request)
+                               data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
+                               request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
@@ -159,7 +171,7 @@ class ExpenseVoidView(PayrollMixin, APIView):
 
     @extend_schema(request=VoidSerializer, responses=ExpenseSerializer)
     def post(self, request, org_id, pk):
-        expense = get_object_or_404(Expense.objects.filter(organization=self.organization), pk=pk)
+        expense = get_object_or_404(self.branch_scope(Expense.objects.filter(organization=self.organization)), pk=pk)
         data = VoidSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         finance.void_expense(expense=expense, user=request.user, reason=data.validated_data["reason"], request=request)
@@ -175,8 +187,9 @@ class StudentBalanceView(CrmMixin, APIView):
 
     @extend_schema(responses=StudentBalanceSerializer)
     def get(self, request, org_id, pk):
-        student = get_object_or_404(Student.objects.filter(organization=self.organization), pk=pk)
-        return Response(StudentBalanceSerializer(finance.student_balance(self.organization, student)).data)
+        student = get_object_or_404(self.students(), pk=pk)
+        return Response(StudentBalanceSerializer(
+            finance.student_balance(self.organization, student, self.forced_branch_id)).data)
 
 
 class DebtorsView(CrmMixin, APIView):
@@ -195,7 +208,8 @@ class DebtorsView(CrmMixin, APIView):
         limit = int(p["limit"]) if p.get("limit", "").isdigit() else 100
         data = finance.debtors(
             self.organization, group_id=int(p["group"]) if p.get("group", "").isdigit() else None,
-            q=(p.get("q") or "").strip()[:100], min_debt=min_debt, limit=max(1, min(limit, 500)))
+            q=(p.get("q") or "").strip()[:100], min_debt=min_debt, limit=max(1, min(limit, 500)),
+            branch_id=self.forced_branch_id)
         return Response(DebtorsResponseSerializer(data).data)
 
 
@@ -213,7 +227,7 @@ class FinanceSummaryView(CrmMixin, APIView):
             raise ValidationError({"to": ["Oxirgi sana boshidan oldin bo'lmaydi."]})
         if (end - start).days + 1 > MAX_SUMMARY_DAYS:
             raise ValidationError({"to": [f"Oraliq {MAX_SUMMARY_DAYS} kundan oshmasligi kerak."]})
-        data = finance.summary(self.organization, start, end)
+        data = finance.summary(self.organization, start, end, self.forced_branch_id)
         data["period"] = {"from": str(start), "to": str(end)}
         return Response(FinanceSummarySerializer(data).data)
 
@@ -233,7 +247,7 @@ class PaymentExportView(CrmMixin, APIView):
                                         OpenApiParameter("status", str, enum=RecordStatus.values)],
                    responses={(200, "text/csv"): bytes})
     def get(self, request, org_id):
-        qs = payments_queryset(self.organization, request.query_params).order_by("paid_at", "id")
+        qs = payments_queryset(self.organization, request.query_params, self.forced_branch_id).order_by("paid_at", "id")
         rows = [[p.paid_at, str(p.student), p.group.name, p.amount, p.get_method_display(), p.get_status_display(),
                  p.note, p.void_reason] for p in qs]
         log_action(action="export.crm_payments", organization=self.organization, actor=request.user,
@@ -257,7 +271,8 @@ class DebtorsExportView(CrmMixin, APIView):
             raise ValidationError({"min_debt": ["Son kiriting."]})
         data = finance.debtors(
             self.organization, group_id=int(p["group"]) if p.get("group", "").isdigit() else None,
-            q=(p.get("q") or "").strip()[:100], min_debt=min_debt, limit=MAX_EXPORT_LIMIT)
+            q=(p.get("q") or "").strip()[:100], min_debt=min_debt, limit=MAX_EXPORT_LIMIT,
+            branch_id=self.forced_branch_id)
         rows = [[r["name"], r["phone"], r["debt"], "; ".join(f"{g['group_name']}: {g['debt']}" for g in r["groups"])]
                 for r in data["results"]]
         log_action(action="export.crm_debtors", organization=self.organization, actor=request.user,

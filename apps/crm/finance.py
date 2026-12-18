@@ -40,8 +40,10 @@ def _months(start, end):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def _enrollments(org, student_id=None, group_id=None):
+def _enrollments(org, student_id=None, group_id=None, branch_id=None):
     qs = Enrollment.objects.filter(group__organization=org).select_related("group__course", "student")
+    if branch_id:
+        qs = qs.filter(group__branch_id=branch_id)
     if student_id:
         qs = qs.filter(student_id=student_id)
     if group_id:
@@ -49,12 +51,12 @@ def _enrollments(org, student_id=None, group_id=None):
     return qs.order_by("joined_at", "id")
 
 
-def balances(org, student_id=None, group_id=None, today=None):
+def balances(org, student_id=None, group_id=None, today=None, branch_id=None):
     """{(student_id, group_id): {...}} — hisoblangan, to'langan, qarz."""
     today = today or timezone.localdate()
     prices = defaultdict(dict)  # (student, group) -> {(y, m): narx}
     meta = {}
-    for e in _enrollments(org, student_id, group_id):
+    for e in _enrollments(org, student_id, group_id, branch_id):
         key = (e.student_id, e.group_id)
         meta[key] = e
         end = min(e.left_at or today, today)
@@ -68,6 +70,8 @@ def balances(org, student_id=None, group_id=None, today=None):
         paid_qs = paid_qs.filter(student_id=student_id)
     if group_id:
         paid_qs = paid_qs.filter(group_id=group_id)
+    if branch_id:
+        paid_qs = paid_qs.filter(group__branch_id=branch_id)
     paid = {(r["student"], r["group"]): r["s"] for r in paid_qs.values("student", "group").annotate(s=Sum("amount"))}
     out = {}
     for key in set(meta) | set(paid):
@@ -83,15 +87,16 @@ def balances(org, student_id=None, group_id=None, today=None):
     return out
 
 
-def student_balance(org, student):
-    rows = sorted(balances(org, student_id=student.pk).values(), key=lambda r: r["group_name"])
+def student_balance(org, student, branch_id=None):
+    rows = sorted(balances(org, student_id=student.pk, branch_id=branch_id).values(),
+                  key=lambda r: r["group_name"])
     totals = {k: sum((r[k] for r in rows), ZERO) for k in ("charged", "paid", "debt")}
     totals["balance"] = totals["paid"] - totals["charged"]
     return {"student": student.pk, "name": str(student), "groups": rows, "totals": totals}
 
 
-def debtors(org, group_id=None, q="", min_debt=ZERO, limit=100):
-    rows = [r for r in balances(org, group_id=group_id).values() if r["debt"] > 0]
+def debtors(org, group_id=None, q="", min_debt=ZERO, limit=100, branch_id=None):
+    rows = [r for r in balances(org, group_id=group_id, branch_id=branch_id).values() if r["debt"] > 0]
     by_student = defaultdict(list)
     for r in rows:
         by_student[r["student"]].append(r)
@@ -222,11 +227,14 @@ def void_expense(*, expense, user, reason, request=None):
 # --- Xulosa ----------------------------------------------------------------------
 
 
-def summary(org, start, end):
+def summary(org, start, end, branch_id=None):
     pay = TuitionPayment.objects.filter(organization=org, status=RecordStatus.VALID,
                                         paid_at__gte=start, paid_at__lte=end)
     exp = Expense.objects.filter(organization=org, status=RecordStatus.VALID,
                                  spent_at__gte=start, spent_at__lte=end)
+    if branch_id:
+        pay = pay.filter(group__branch_id=branch_id)
+        exp = exp.filter(branch_id=branch_id)
     income = pay.aggregate(total=Sum("amount"), n=Count("id"))
     spent = exp.aggregate(total=Sum("amount"), n=Count("id"))
     income_total = income["total"] or ZERO

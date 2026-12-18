@@ -62,6 +62,13 @@ class OrganizationPermission(BasePermission):
         return True
 
 
+def forced_branch_id(membership):
+    """Filialga biriktirilgan (egasi/direktor bo'lmagan) xodimning filiali, aks holda None."""
+    if membership.branch_id and membership.role not in (roles.Role.OWNER, roles.Role.DIRECTOR):
+        return membership.branch_id
+    return None
+
+
 class OrganizationScopedMixin:
     """Tashkilotga tegishli view'lar uchun. `org_id` URL'dan olinadi.
 
@@ -81,9 +88,64 @@ class OrganizationScopedMixin:
     def membership(self):
         return self.request.membership
 
+    # --- Filial chegarasi -------------------------------------------------------
+    # Filialga biriktirilgan (`membership.branch`) va egasi/direktor bo'lmagan xodim
+    # faqat o'z filiali ma'lumotini ko'radi va o'zgartiradi. Filialga biriktirilmagan
+    # xodim butun tashkilot bilan ishlaydi (avvalgidek).
+
+    @property
+    def forced_branch_id(self):
+        return forced_branch_id(self.membership)
+
+    def branch_scope(self, qs, path="branch_id"):
+        """Queryset'ni xodimning filiali bilan cheklaydi (`path` — filial ustuni yo'li)."""
+        branch_id = self.forced_branch_id
+        return qs.filter(**{path: branch_id}) if branch_id else qs
+
+    def branch_staff_ids(self):
+        """Filialga biriktirilgan xodim ko'ra oladigan xodimlar (o'z filialidagilar); aks holda None."""
+        branch_id = self.forced_branch_id
+        if not branch_id:
+            return None
+        return set(Membership.objects.filter(
+            organization=self.organization, branch_id=branch_id).values_list("user_id", flat=True))
+
+    def staff_scope(self, qs, field="user"):
+        """Xodimga bog'langan yozuvlarni (ish haqi va h.k.) filial xodimlari bilan cheklaydi."""
+        ids = self.branch_staff_ids()
+        return qs if ids is None else qs.filter(**{f"{field}__in": ids})
+
+    def check_staff(self, user_or_id):
+        ids = self.branch_staff_ids()
+        uid = getattr(user_or_id, "pk", user_or_id)
+        if ids is not None and uid not in ids:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError({"user": ["Bu foydalanuvchi tashkilot xodimi emas."]})
+
+    def enforce_branch(self, data, current=None):
+        """Yozishda: filialga biriktirilgan xodim boshqa filialga yoza olmaydi.
+
+        `data["branch"]` — Branch yoki None. Yaratishda (current=None) ko'rsatilmasa
+        o'z filiali qo'yiladi. Yangilashda (current — mavjud yozuvning filiali) boshqa
+        filialga ko'chirish taqiqlanadi."""
+        branch_id = self.forced_branch_id
+        if not branch_id:
+            return data
+        if "branch" in data and data["branch"] is not None and data["branch"].pk != branch_id:
+            raise PermissionDenied("Siz faqat o'z filialingiz bilan ishlay olasiz.", code="branch_forbidden")
+        if current is None and data.get("branch") is None:
+            from .models import Branch
+
+            data["branch"] = Branch.objects.filter(pk=branch_id).first()
+        if current is not None and "branch" in data and data["branch"] is None:
+            raise PermissionDenied("Siz faqat o'z filialingiz bilan ishlay olasiz.", code="branch_forbidden")
+        return data
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         if hasattr(self.request, "organization"):
             context["organization"] = self.request.organization
             context["membership"] = self.request.membership
         return context
+    

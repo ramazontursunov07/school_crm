@@ -69,11 +69,13 @@ class _ScopeMixin(CrmMixin):
         return self.membership.role == roles.Role.TEACHER
 
     def groups(self):
-        qs = Group.objects.filter(organization=self.organization).select_related("teacher", "organization")
+        qs = self.branch_scope(
+            Group.objects.filter(organization=self.organization).select_related("teacher", "organization"))
         return qs.filter(teacher=self.request.user) if self.is_teacher else qs
 
     def lessons(self):
-        qs = Lesson.objects.filter(group__organization=self.organization).select_related(
+        qs = self.branch_scope(Lesson.objects.filter(group__organization=self.organization),
+                               "group__branch_id").select_related(
             "group__teacher", "group__organization", "room")
         return qs.filter(group__teacher=self.request.user) if self.is_teacher else qs
 
@@ -86,7 +88,7 @@ class RoomListCreateView(CrmMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.ROOM_VIEW, "POST": roles.ROOM_MANAGE}
 
     def get_queryset(self):
-        qs = Room.objects.filter(organization=self.organization)
+        qs = self.branch_scope(Room.objects.filter(organization=self.organization))
         p = self.request.query_params
         if p.get("active") in ("1", "true"):
             qs = qs.filter(is_active=True)
@@ -97,7 +99,7 @@ class RoomListCreateView(CrmMixin, generics.ListCreateAPIView):
     def perform_create(self, serializer):
         serializer.instance = schedule.create_room(
             organization=self.organization, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+            data=self.enforce_branch(dict(serializer.validated_data)), request=self.request)
 
 
 class RoomDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
@@ -106,12 +108,13 @@ class RoomDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.ROOM_VIEW, "PATCH": roles.ROOM_MANAGE}
 
     def get_queryset(self):
-        return Room.objects.filter(organization=self.organization)
+        return self.branch_scope(Room.objects.filter(organization=self.organization))
 
     def perform_update(self, serializer):
         serializer.instance = schedule.update_room(
             room=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+            data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
+            request=self.request)
 
 
 # --- Haftalik jadval ---------------------------------------------------------------
@@ -299,12 +302,12 @@ class StudentAttendanceSummaryView(_ScopeMixin, APIView):
     @extend_schema(parameters=[OpenApiParameter("from", str), OpenApiParameter("to", str)],
                    responses=StudentSummaryResponseSerializer)
     def get(self, request, org_id, pk):
-        student = get_object_or_404(Student, pk=pk, organization=self.organization)
+        student = get_object_or_404(self.students(), pk=pk)
         start, end = _range(request.query_params, default_days=30, past=True)
-        rows = Attendance.objects.filter(
+        rows = self.branch_scope(Attendance.objects.filter(
             student=student, lesson__group__organization=self.organization,
             lesson__date__gte=start, lesson__date__lte=end,
-        ).exclude(lesson__status=LessonStatus.CANCELLED)
+        ), "lesson__group__branch_id").exclude(lesson__status=LessonStatus.CANCELLED)
         if self.is_teacher:
             rows = rows.filter(lesson__group__teacher=request.user)
             if not rows.exists() and not student.enrollments.filter(group__teacher=request.user).exists():

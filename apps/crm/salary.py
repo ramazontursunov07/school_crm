@@ -136,7 +136,7 @@ def _validate_month(month):
 
 
 @transaction.atomic
-def generate_sheets(*, organization, actor, month, user_id=None, request=None):
+def generate_sheets(*, organization, actor, month, user_id=None, request=None, only_users=None):
     """Oy uchun qoralama hisob-kitoblarni yaratadi/yangilaydi. Qaytaradi: {created, updated, skipped}."""
     month = month.replace(day=1)
     _validate_month(month)
@@ -146,6 +146,8 @@ def generate_sheets(*, organization, actor, month, user_id=None, request=None):
         raise ValidationError({"user": ["Bu foydalanuvchi tashkilot xodimi emas."]})
     ids = [user_id] if user_id is not None else sorted(
         set(SalaryScheme.objects.filter(organization=organization).values_list("user_id", flat=True)))
+    if only_users is not None:  # filialga biriktirilgan xodim faqat o'z filiali xodimlari uchun hisoblaydi
+        ids = [i for i in ids if i in only_users]
     result = {"created": [], "updated": [], "skipped": []}
     for uid in ids:
         scheme = scheme_for(organization, uid, month)

@@ -33,7 +33,7 @@ class SchemeListCreateView(PayrollMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.SALARY_VIEW, "POST": roles.SALARY_MANAGE}
 
     def get_queryset(self):
-        qs = SalaryScheme.objects.filter(organization=self.organization).select_related("user")
+        qs = self.staff_scope(SalaryScheme.objects.filter(organization=self.organization)).select_related("user")
         if self.request.query_params.get("user", "").isdigit():
             qs = qs.filter(user_id=int(self.request.query_params["user"]))
         return qs
@@ -43,6 +43,7 @@ class SchemeListCreateView(PayrollMixin, generics.ListCreateAPIView):
         return super().get(request, *args, **kwargs)
 
     def perform_create(self, serializer):
+        self.check_staff(serializer.validated_data["user"])
         serializer.instance = salary.create_scheme(
             organization=self.organization, user=self.request.user,
             data=dict(serializer.validated_data), request=self.request)
@@ -53,7 +54,7 @@ class SchemeDetailView(PayrollMixin, generics.RetrieveDestroyAPIView):
     permission_map = {"GET": roles.SALARY_VIEW, "DELETE": roles.SALARY_MANAGE}
 
     def get_queryset(self):
-        return SalaryScheme.objects.filter(organization=self.organization).select_related("user")
+        return self.staff_scope(SalaryScheme.objects.filter(organization=self.organization)).select_related("user")
 
     def perform_destroy(self, instance):
         salary.delete_scheme(scheme=instance, user=self.request.user, request=self.request)
@@ -64,7 +65,7 @@ class SheetListView(PayrollMixin, generics.ListAPIView):
     permission_map = {"GET": roles.SALARY_VIEW}
 
     def get_queryset(self):
-        qs = SalarySheet.objects.filter(organization=self.organization).select_related("user")
+        qs = self.staff_scope(SalarySheet.objects.filter(organization=self.organization)).select_related("user")
         p = self.request.query_params
         if p.get("user", "").isdigit():
             qs = qs.filter(user_id=int(p["user"]))
@@ -88,9 +89,11 @@ class SheetGenerateView(PayrollMixin, APIView):
     def post(self, request, org_id):
         data = SheetGenerateSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        if data.validated_data.get("user") is not None:
+            self.check_staff(data.validated_data["user"])
         result = salary.generate_sheets(
             organization=self.organization, actor=request.user, month=data.validated_data["month"],
-            user_id=data.validated_data.get("user"), request=request)
+            user_id=data.validated_data.get("user"), request=request, only_users=self.branch_staff_ids())
         return Response(result)
 
 
@@ -100,7 +103,7 @@ class SheetDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
     permission_map = {"GET": roles.SALARY_VIEW, "PATCH": roles.SALARY_MANAGE}
 
     def get_queryset(self):
-        return SalarySheet.objects.filter(organization=self.organization).select_related("user")
+        return self.staff_scope(SalarySheet.objects.filter(organization=self.organization)).select_related("user")
 
     @extend_schema(request=SheetUpdateSerializer, responses=SheetSerializer)
     def patch(self, request, *args, **kwargs):
@@ -117,7 +120,7 @@ class SheetApproveView(PayrollMixin, APIView):
 
     @extend_schema(request=None, responses=SheetSerializer)
     def post(self, request, org_id, pk):
-        sheet = get_object_or_404(SalarySheet.objects.filter(organization=self.organization), pk=pk)
+        sheet = get_object_or_404(self.staff_scope(SalarySheet.objects.filter(organization=self.organization)), pk=pk)
         salary.approve_sheet(sheet=sheet, user=request.user, request=request)
         return Response(SheetSerializer(SalarySheet.objects.select_related("user").get(pk=pk)).data)
 
@@ -129,7 +132,7 @@ class SalaryPaymentListCreateView(PayrollMixin, generics.ListCreateAPIView):
         return SalaryPaymentCreateSerializer if self.request.method == "POST" else SalaryPaymentSerializer
 
     def get_queryset(self):
-        qs = SalaryPayment.objects.filter(organization=self.organization).select_related("user")
+        qs = self.staff_scope(SalaryPayment.objects.filter(organization=self.organization)).select_related("user")
         p = self.request.query_params
         if p.get("user", "").isdigit():
             qs = qs.filter(user_id=int(p["user"]))
@@ -156,6 +159,7 @@ class SalaryPaymentListCreateView(PayrollMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = SalaryPaymentCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self.check_staff(ser.validated_data["user"])
         payment, created = salary.create_payment(
             organization=self.organization, user=request.user, data=dict(ser.validated_data), request=request)
         payment = self.get_queryset().get(pk=payment.pk)
@@ -169,7 +173,7 @@ class SalaryPaymentVoidView(PayrollMixin, APIView):
 
     @extend_schema(request=SalaryVoidSerializer, responses=SalaryPaymentSerializer)
     def post(self, request, org_id, pk):
-        payment = get_object_or_404(SalaryPayment.objects.filter(organization=self.organization), pk=pk)
+        payment = get_object_or_404(self.staff_scope(SalaryPayment.objects.filter(organization=self.organization)), pk=pk)
         data = SalaryVoidSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         salary.void_payment(payment=payment, user=request.user, reason=data.validated_data["reason"], request=request)
@@ -182,7 +186,11 @@ class SalaryBalancesView(PayrollMixin, APIView):
 
     @extend_schema(responses=SalaryBalanceSerializer(many=True))
     def get(self, request, org_id):
-        return Response(SalaryBalanceSerializer(salary.balances(self.organization), many=True).data)
+        rows = salary.balances(self.organization)
+        ids = self.branch_staff_ids()
+        if ids is not None:
+            rows = [r for r in rows if r["user"] in ids]
+        return Response(SalaryBalanceSerializer(rows, many=True).data)
 
 
 class MySalaryView(PayrollMixin, APIView):
