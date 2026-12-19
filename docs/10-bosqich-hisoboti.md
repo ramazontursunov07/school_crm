@@ -88,5 +88,20 @@ Qoida avvalgidek (`branch_scope`, `check_class_branch`, `check_branch_object`). 
 ### Testlar
 `tests/school/test_branch_journal.py` (9 ta): ro'yxatlar, boshqa filial obyektlari `404`, o'zgartirib/o'chirib/belgilab bo'lmasligi, baho va qo'shimcha dars qoidalari, generatsiya, chegarasiz rollar. **Sandboxda ishga tushirilmadi**: o'zingizda `python manage.py test tests.school.test_branch_journal`, so'ng butun to'plam.
 
-### Qolgan ishlar (3-qism)
-Uy vazifalari va imtihonlar, shartnoma/o'qish to'lovlari/qarzdorlar, xodimlar va ish haqi, hisobotlar, portal.
+## 2-qadam, 3-qism: uy vazifalari va imtihonlar
+
+`HomeworkMixin` (apps/school/homework_views.py) orqali xuddi shu qoida.
+
+| Qism | Qanday |
+|---|---|
+| Uy vazifalari (ro'yxat, tafsilot, o'zgartirish, o'chirish, natijalar) | sinf filiali bo'yicha (`school_class__branch_id`); boshqa filial `404` |
+| Uy vazifasi yaratish | biriktirilgan sinf o'z filialida bo'lishi shart (`403 branch_forbidden`) |
+| Imtihonlar (ro'yxat, tafsilot, o'zgartirish, o'chirish, natijalar) | sinf filiali bo'yicha; boshqa filial `404` |
+| Imtihon yaratish/o'zgartirish | sinf o'z filialida; ko'rsatilgan xona o'z filialida (filialsiz xona ruxsat etiladi) |
+| O'quvchining uy vazifalari | o'quvchi filiali bo'yicha, boshqasi `404` |
+
+### Testlar
+`tests/school/test_branch_homework.py` (7 ta). **Sandboxda ishga tushirilmadi**: `python manage.py test tests.school.test_branch_homework`, so'ng butun to'plam.
+
+### Qolgan ishlar (4-qism)
+Shartnoma, o'qish to'lovlari va qarzdorlar; xodimlar va ish haqi; hisobotlar; o'quvchi/ota-ona portali (u xodim emas, alohida ko'riladi).

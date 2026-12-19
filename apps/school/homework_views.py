@@ -56,12 +56,25 @@ def _exams(org):
         "school_class__level", "assignment__subject", "period", "classroom").annotate(results_count=Count("results"))
 
 
-class HomeworkListCreateView(SchoolMixin, generics.ListCreateAPIView):
+class HomeworkMixin(SchoolMixin):
+    """Uy vazifasi va imtihon view'lari uchun filial chegarasi (10-bosqich, 2-qadam, 3-qism)."""
+
+    def homework(self):
+        return self.branch_scope(_homework(self.organization), "school_class__branch_id")
+
+    def exams(self):
+        return self.branch_scope(_exams(self.organization), "school_class__branch_id")
+
+    def students(self):
+        return self.branch_scope(SchoolStudent.objects.filter(organization=self.organization))
+
+
+class HomeworkListCreateView(HomeworkMixin, generics.ListCreateAPIView):
     serializer_class = SchoolHomeworkSerializer
     permission_map = {"GET": READ, "POST": JOURNAL}
 
     def get_queryset(self):
-        qs = _homework(self.organization)
+        qs = self.homework()
         p = self.request.query_params
         for param, field in (("school_class", "school_class_id"), ("assignment", "assignment_id"),
                              ("year", "year_id")):
@@ -83,18 +96,19 @@ class HomeworkListCreateView(SchoolMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = SchoolHomeworkCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self.check_class_branch(ser.validated_data["assignment"].school_class)
         obj = svc.create_homework(organization=self.organization, user=request.user, role=self.membership.role,
                                   request=request, **ser.validated_data)
-        return Response(SchoolHomeworkSerializer(_homework(self.organization).get(pk=obj.pk)).data,
+        return Response(SchoolHomeworkSerializer(self.homework().get(pk=obj.pk)).data,
                         status=status.HTTP_201_CREATED)
 
 
-class HomeworkDetailView(SchoolMixin, APIView):
+class HomeworkDetailView(HomeworkMixin, APIView):
     http_method_names = ["get", "patch", "delete", "head", "options"]
     permission_map = {"GET": READ, "PATCH": JOURNAL, "DELETE": JOURNAL}
 
     def _obj(self, pk):
-        return get_object_or_404(_homework(self.organization), pk=pk)
+        return get_object_or_404(self.homework(), pk=pk)
 
     @extend_schema(responses=SchoolHomeworkSerializer)
     def get(self, request, org_id, pk):
@@ -120,20 +134,20 @@ def _hw_items(pairs):
              "note": r.note if r else "", "grade": r.grade.value if r and r.grade else None} for s, r in pairs]
 
 
-class HomeworkResultsView(SchoolMixin, APIView):
+class HomeworkResultsView(HomeworkMixin, APIView):
     http_method_names = ["get", "put", "options"]
     permission_map = {"GET": READ, "PUT": JOURNAL}
 
     @extend_schema(responses=SchoolHomeworkResultItemSerializer(many=True))
     def get(self, request, org_id, pk):
-        hw = get_object_or_404(_homework(self.organization), pk=pk)
+        hw = get_object_or_404(self.homework(), pk=pk)
         res = {r.student_id: r for r in hw.results.select_related("grade")}
         pairs = [(s, res.get(s.pk)) for s in svc.homework_roster(hw)]
         return Response(SchoolHomeworkResultItemSerializer(_hw_items(pairs), many=True).data)
 
     @extend_schema(request=SchoolHomeworkMarkSerializer, responses=SchoolHomeworkResultItemSerializer(many=True))
     def put(self, request, org_id, pk):
-        hw = get_object_or_404(_homework(self.organization), pk=pk)
+        hw = get_object_or_404(self.homework(), pk=pk)
         ser = SchoolHomeworkMarkSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
@@ -143,7 +157,7 @@ class HomeworkResultsView(SchoolMixin, APIView):
         return Response(SchoolHomeworkResultItemSerializer(_hw_items(pairs), many=True).data)
 
 
-class StudentHomeworkView(SchoolMixin, APIView):
+class StudentHomeworkView(HomeworkMixin, APIView):
     http_method_names = ["get", "head", "options"]
     permission_map = {"GET": READ}
 
@@ -151,7 +165,7 @@ class StudentHomeworkView(SchoolMixin, APIView):
                    responses=SchoolStudentHomeworkItemSerializer(many=True))
     def get(self, request, org_id, pk):
         org = self.organization
-        student = get_object_or_404(SchoolStudent.objects.filter(organization=org), pk=pk)
+        student = get_object_or_404(self.students(), pk=pk)
         years = AcademicYear.objects.filter(organization=org)
         p = request.query_params
         year = get_object_or_404(years, pk=_int(p, "year")) if _int(p, "year") else years.filter(
@@ -164,12 +178,12 @@ class StudentHomeworkView(SchoolMixin, APIView):
         return Response(SchoolStudentHomeworkItemSerializer(data, many=True).data)
 
 
-class ExamListCreateView(SchoolMixin, generics.ListCreateAPIView):
+class ExamListCreateView(HomeworkMixin, generics.ListCreateAPIView):
     serializer_class = ExamSerializer
     permission_map = {"GET": READ, "POST": JOURNAL}
 
     def get_queryset(self):
-        qs = _exams(self.organization)
+        qs = self.exams()
         p = self.request.query_params
         for param, field in (("school_class", "school_class_id"), ("assignment", "assignment_id"),
                              ("year", "year_id")):
@@ -193,17 +207,20 @@ class ExamListCreateView(SchoolMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = ExamCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self.check_class_branch(ser.validated_data["assignment"].school_class)
+        if ser.validated_data.get("classroom") is not None:  # filialsiz xona ruxsat etiladi
+            self.check_branch_object(ser.validated_data["classroom"].branch_id, allow_null=True)
         obj = svc.create_exam(organization=self.organization, user=request.user, role=self.membership.role,
                               request=request, **ser.validated_data)
-        return Response(ExamSerializer(_exams(self.organization).get(pk=obj.pk)).data, status=status.HTTP_201_CREATED)
+        return Response(ExamSerializer(self.exams().get(pk=obj.pk)).data, status=status.HTTP_201_CREATED)
 
 
-class ExamDetailView(SchoolMixin, APIView):
+class ExamDetailView(HomeworkMixin, APIView):
     http_method_names = ["get", "patch", "delete", "head", "options"]
     permission_map = {"GET": READ, "PATCH": JOURNAL, "DELETE": JOURNAL}
 
     def _obj(self, pk):
-        return get_object_or_404(_exams(self.organization), pk=pk)
+        return get_object_or_404(self.exams(), pk=pk)
 
     @extend_schema(responses=ExamSerializer)
     def get(self, request, org_id, pk):
@@ -214,6 +231,8 @@ class ExamDetailView(SchoolMixin, APIView):
         obj = self._obj(pk)
         ser = ExamUpdateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        if ser.validated_data.get("classroom") is not None:  # filialsiz xona ruxsat etiladi
+            self.check_branch_object(ser.validated_data["classroom"].branch_id, allow_null=True)
         svc.update_exam(exam=obj, user=request.user, role=self.membership.role, data=dict(ser.validated_data),
                         request=request)
         return Response(ExamSerializer(self._obj(pk)).data)
@@ -230,20 +249,20 @@ def _exam_items(pairs):
              "comment": r.comment if r else ""} for s, r in pairs]
 
 
-class ExamResultsView(SchoolMixin, APIView):
+class ExamResultsView(HomeworkMixin, APIView):
     http_method_names = ["get", "put", "options"]
     permission_map = {"GET": READ, "PUT": JOURNAL}
 
     @extend_schema(responses=ExamResultItemSerializer(many=True))
     def get(self, request, org_id, pk):
-        ex = get_object_or_404(_exams(self.organization), pk=pk)
+        ex = get_object_or_404(self.exams(), pk=pk)
         res = {r.student_id: r for r in ex.results.select_related("grade")}
         pairs = [(s, res.get(s.pk)) for s in svc.exam_roster(ex)]
         return Response(ExamResultItemSerializer(_exam_items(pairs), many=True).data)
 
     @extend_schema(request=ExamResultsSerializer, responses=ExamResultItemSerializer(many=True))
     def put(self, request, org_id, pk):
-        ex = get_object_or_404(_exams(self.organization), pk=pk)
+        ex = get_object_or_404(self.exams(), pk=pk)
         ser = ExamResultsSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         pairs = svc.record_exam_results(exam=ex, user=request.user, role=self.membership.role,
