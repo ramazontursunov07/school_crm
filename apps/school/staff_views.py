@@ -41,7 +41,8 @@ class StaffListView(SchoolMixin, APIView):
         active = p.get("active") if p.get("active") in ("1", "0", "all") else "1"
         rows = svc.staff_list(self.organization, year=_year(self), active=active, role=role,
                               q=(p.get("q") or "").strip()[:100],
-                              with_salary=roles.has_permission(self.membership.role, roles.SALARY_VIEW))
+                              with_salary=roles.has_permission(self.membership.role, roles.SALARY_VIEW),
+                              branch_id=self.forced_branch_id)
         return Response(StaffRowSerializer(rows, many=True).data)
 
 
@@ -51,7 +52,7 @@ class StaffDetailView(SchoolMixin, APIView):
 
     def _detail(self, user_id):
         return StaffDetailSerializer(svc.staff_detail(
-            self.organization, user_id, year=_year(self),
+            self.organization, user_id, year=_year(self), branch_id=self.forced_branch_id,
             with_salary=roles.has_permission(self.membership.role, roles.SALARY_VIEW))).data
 
     @extend_schema(parameters=[OpenApiParameter("year", int)], responses=StaffDetailSerializer)
@@ -63,7 +64,7 @@ class StaffDetailView(SchoolMixin, APIView):
         ser = StaffProfileUpdateSerializer(data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         svc.update_profile(organization=self.organization, user_id=user_id, actor=request.user,
-                           data=dict(ser.validated_data), request=request)
+                           data=dict(ser.validated_data), request=request, branch_id=self.forced_branch_id)
         return Response(self._detail(user_id))
 
 
@@ -76,5 +77,4 @@ class StaffDependenciesView(SchoolMixin, APIView):
     @extend_schema(parameters=[OpenApiParameter("year", int)], responses=StaffDependenciesSerializer)
     def get(self, request, org_id, user_id):
         return Response(StaffDependenciesSerializer(
-            svc.dependencies(self.organization, user_id, _year(self))).data)
-    
+            svc.dependencies(self.organization, user_id, _year(self), branch_id=self.forced_branch_id)).data)

@@ -48,16 +48,19 @@ def _date(params, name):
         raise ValidationError({name: ["Sanani YYYY-MM-DD ko'rinishida kiriting."]})
 
 
-def _contracts(org):
-    return SchoolContract.objects.filter(organization=org).select_related("student")
+def _contracts(view):
+    """Shartnomalar; filialga biriktirilgan xodim uchun faqat o'z filiali o'quvchilariniki."""
+    qs = SchoolContract.objects.filter(organization=view.organization).select_related("student")
+    return view.branch_scope(qs, "student__branch_id")
 
 
-def _payments(org):
-    return SchoolPayment.objects.filter(organization=org).select_related("student", "contract")
+def _payments(view):
+    qs = SchoolPayment.objects.filter(organization=view.organization).select_related("student", "contract")
+    return view.branch_scope(qs, "student__branch_id")
 
 
-def _filtered_payments(org, p):
-    qs = _payments(org)
+def _filtered_payments(view, p):
+    qs = _payments(view)
     for param, field in (("contract", "contract_id"), ("student", "student_id")):
         if _int(p, param) is not None:
             qs = qs.filter(**{field: _int(p, param)})
@@ -106,7 +109,7 @@ class ContractListCreateView(SchoolMixin, generics.ListCreateAPIView):
     permission_map = {"GET": VIEW, "POST": MANAGE}
 
     def get_queryset(self):
-        qs = _contracts(self.organization)
+        qs = _contracts(self)
         p = self.request.query_params
         for param, field in (("year", "year_id"), ("student", "student_id")):
             if _int(p, param) is not None:
@@ -124,6 +127,7 @@ class ContractListCreateView(SchoolMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = SchoolContractCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self.check_branch_object(ser.validated_data["student"].branch_id)  # boshqa filial o'quvchisiga shartnoma yo'q
         obj = svc.create_contract(organization=self.organization, user=request.user, data=dict(ser.validated_data),
                                   request=request)
         return Response(SchoolContractSerializer(obj).data, status=status.HTTP_201_CREATED)
@@ -134,7 +138,7 @@ class ContractDetailView(SchoolMixin, APIView):
     permission_map = {"GET": VIEW, "PATCH": MANAGE}
 
     def _obj(self, pk):
-        return get_object_or_404(_contracts(self.organization), pk=pk)
+        return get_object_or_404(_contracts(self), pk=pk)
 
     @extend_schema(responses=SchoolBalanceSerializer)
     def get(self, request, org_id, pk):
@@ -157,7 +161,7 @@ class ContractTerminateView(SchoolMixin, APIView):
     def post(self, request, org_id, pk):
         ser = SchoolContractTerminateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        obj = svc.terminate_contract(contract=get_object_or_404(_contracts(self.organization), pk=pk),
+        obj = svc.terminate_contract(contract=get_object_or_404(_contracts(self), pk=pk),
                                      user=request.user, on=ser.validated_data.get("terminated_on"),
                                      reason=ser.validated_data["reason"], request=request)
         return Response(SchoolContractSerializer(obj).data)
@@ -168,7 +172,7 @@ class ContractStatementView(SchoolMixin, APIView):
 
     @extend_schema(responses=SchoolStatementSerializer)
     def get(self, request, org_id, pk):
-        obj = get_object_or_404(_contracts(self.organization), pk=pk)
+        obj = get_object_or_404(_contracts(self), pk=pk)
         return Response(SchoolStatementSerializer(svc.statement(obj)).data)
 
 
@@ -177,7 +181,7 @@ class PaymentListCreateView(SchoolMixin, generics.ListCreateAPIView):
     permission_map = {"GET": VIEW, "POST": MANAGE}
 
     def get_queryset(self):
-        return _filtered_payments(self.organization, self.request.query_params)
+        return _filtered_payments(self, self.request.query_params)
 
     @extend_schema(parameters=[OpenApiParameter("contract", int), OpenApiParameter("student", int),
                                OpenApiParameter("status", str), OpenApiParameter("method", str),
@@ -190,6 +194,7 @@ class PaymentListCreateView(SchoolMixin, generics.ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         ser = SchoolPaymentCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        self.check_branch_object(ser.validated_data["contract"].student.branch_id)  # boshqa filial shartnomasiga to'lov yo'q
         payment, is_new = svc.create_payment(organization=self.organization, user=request.user, request=request,
                                              **ser.validated_data)
         return Response(SchoolPaymentSerializer(payment).data,
@@ -202,7 +207,7 @@ class PaymentDetailView(SchoolMixin, APIView):
 
     @extend_schema(responses=SchoolPaymentSerializer)
     def get(self, request, org_id, pk):
-        return Response(SchoolPaymentSerializer(get_object_or_404(_payments(self.organization), pk=pk)).data)
+        return Response(SchoolPaymentSerializer(get_object_or_404(_payments(self), pk=pk)).data)
 
 
 class PaymentVoidView(SchoolMixin, APIView):
@@ -213,7 +218,7 @@ class PaymentVoidView(SchoolMixin, APIView):
     def post(self, request, org_id, pk):
         ser = SchoolPaymentVoidSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        obj = svc.void_payment(payment=get_object_or_404(_payments(self.organization), pk=pk), user=request.user,
+        obj = svc.void_payment(payment=get_object_or_404(_payments(self), pk=pk), user=request.user,
                                reason=ser.validated_data["reason"], request=request)
         return Response(SchoolPaymentSerializer(obj).data)
 
@@ -233,7 +238,8 @@ class DebtorsView(SchoolMixin, APIView):
             except InvalidOperation:
                 raise ValidationError({"min_debt": ["Son kiriting."]})
         rows = svc.debtors(self.organization, year=_int(p, "year"), school_class=_int(p, "school_class"),
-                           q=p.get("q", "").strip(), min_debt=min_debt, limit=_int(p, "limit"))
+                           q=p.get("q", "").strip(), min_debt=min_debt, limit=_int(p, "limit"),
+                           branch_id=self.forced_branch_id)
         return Response(SchoolBalanceSerializer(rows, many=True).data)
 
 
@@ -249,7 +255,7 @@ class FinanceSummaryView(SchoolMixin, APIView):
             raise ValidationError({"start": ["`start` va `end` sanalarini kiriting."]})
         if end < start:
             raise ValidationError({"end": ["Tugash sanasi boshlanishidan oldin bo'lmaydi."]})
-        return Response(SchoolFinanceSummarySerializer(svc.summary(self.organization, start, end)).data)
+        return Response(SchoolFinanceSummarySerializer(svc.summary(self.organization, start, end, branch_id=self.forced_branch_id)).data)
 
 
 # --- CSV eksport -----------------------------------------------------------------
@@ -267,7 +273,7 @@ class PaymentExportView(SchoolMixin, APIView):
                                OpenApiParameter("start", str), OpenApiParameter("end", str)],
                    responses={(200, "text/csv"): bytes})
     def get(self, request, org_id):
-        qs = _filtered_payments(self.organization, request.query_params).order_by("paid_on", "id")
+        qs = _filtered_payments(self, request.query_params).order_by("paid_on", "id")
         rows = [[p.paid_on, p.student.full_name, p.contract.number, p.amount, p.get_method_display(),
                  p.get_status_display(), p.note, p.void_reason] for p in qs]
         log_action(action="export.school_payments", organization=self.organization, actor=request.user,
@@ -293,7 +299,7 @@ class DebtorsExportView(SchoolMixin, APIView):
             except InvalidOperation:
                 raise ValidationError({"min_debt": ["Son kiriting."]})
         data = svc.debtors(self.organization, year=_int(p, "year"), school_class=_int(p, "school_class"),
-                           q=p.get("q", "").strip(), min_debt=min_debt)
+                           q=p.get("q", "").strip(), min_debt=min_debt, branch_id=self.forced_branch_id)
         rows = [[r["student_name"], r["school_class_name"], r["number"], r["payer_name"], r["payer_phone"],
                  r["months"], r["charged"], r["paid"], r["debt"]] for r in data]
         log_action(action="export.school_debtors", organization=self.organization, actor=request.user,

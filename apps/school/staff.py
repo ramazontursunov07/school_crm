@@ -37,13 +37,18 @@ def resolve_year(org, year_id=None):
     return qs.filter(is_current=True).first()
 
 
-def teaching_load(org, year):
-    """{user_id: {classes, subjects, hours_per_week}} — yil bo'yicha biriktirishlardan."""
+def teaching_load(org, year, branch_id=None):
+    """{user_id: {classes, subjects, hours_per_week}} — yil bo'yicha biriktirishlardan.
+
+    `branch_id` berilsa faqat shu filial sinflari hisoblanadi (filial xodimi boshqa filial yuklamasini ko'rmaydi)."""
     if year is None:
         return {}
     hours = hours_map(org)
     rows = {}
-    for a in TeachingAssignment.objects.filter(organization=org, school_class__year=year).select_related("school_class"):
+    qs = TeachingAssignment.objects.filter(organization=org, school_class__year=year)
+    if branch_id:
+        qs = qs.filter(school_class__branch_id=branch_id)
+    for a in qs.select_related("school_class"):
         r = rows.setdefault(a.teacher_id, {"classes": set(), "subjects": set(), "hours_per_week": 0})
         r["classes"].add(a.school_class_id)
         r["subjects"].add(a.subject_id)
@@ -52,11 +57,14 @@ def teaching_load(org, year):
             for k, v in rows.items()}
 
 
-def _homeroom(org, year):
+def _homeroom(org, year, branch_id=None):
     out = {}
     if year is None:
         return out
-    for c in SchoolClass.objects.filter(organization=org, year=year, homeroom_teacher__isnull=False).select_related("level"):
+    qs = SchoolClass.objects.filter(organization=org, year=year, homeroom_teacher__isnull=False)
+    if branch_id:
+        qs = qs.filter(branch_id=branch_id)
+    for c in qs.select_related("level"):
         out.setdefault(c.homeroom_teacher_id, []).append(c.name)
     return out
 
@@ -88,9 +96,19 @@ def _row(m, profile, load, homeroom, scheme, with_salary):
     return row
 
 
-def staff_list(org, *, year=None, active="1", role=None, q="", with_salary=False):
+def _scoped(qs, path, branch_id):
+    return qs.filter(**{path: branch_id}) if branch_id else qs
+
+
+def _members(org, branch_id=None):
+    """Tashkilot a'zolari; `branch_id` berilsa faqat shu filialga biriktirilganlar."""
+    ms = Membership.objects.filter(organization=org)
+    return ms.filter(branch_id=branch_id) if branch_id else ms
+
+
+def staff_list(org, *, year=None, active="1", role=None, q="", with_salary=False, branch_id=None):
     year = year or resolve_year(org)
-    ms = Membership.objects.filter(organization=org).select_related("user", "branch")
+    ms = _members(org, branch_id).select_related("user", "branch")
     if active == "1":
         ms = ms.filter(is_active=True)
     elif active == "0":
@@ -103,7 +121,7 @@ def staff_list(org, *, year=None, active="1", role=None, q="", with_salary=False
         ms = ms.filter(Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q)
                        | Q(user__username__icontains=q) | Q(user__email__icontains=q)
                        | Q(user__phone__icontains=q) | Q(user_id__in=ids))
-    load, home = teaching_load(org, year), _homeroom(org, year)
+    load, home = teaching_load(org, year, branch_id), _homeroom(org, year, branch_id)
     schemes = _current_schemes(org, timezone.localdate()) if with_salary else {}
     rows = [_row(m, profiles.get(m.user_id), load.get(m.user_id, {}), home.get(m.user_id, []),
                  schemes.get(m.user_id), with_salary) for m in ms]
@@ -111,24 +129,24 @@ def staff_list(org, *, year=None, active="1", role=None, q="", with_salary=False
     return rows
 
 
-def staff_detail(org, user_id, *, year=None, with_salary=False):
-    m = Membership.objects.filter(organization=org, user_id=user_id).select_related("user", "branch").first()
+def staff_detail(org, user_id, *, year=None, with_salary=False, branch_id=None):
+    m = _members(org, branch_id).filter(user_id=user_id).select_related("user", "branch").first()
     if m is None:
         raise NotFound("Xodim topilmadi.")
     year = year or resolve_year(org)
     profile = StaffProfile.objects.filter(organization=org, user_id=user_id).first()
     scheme = _current_schemes(org, timezone.localdate()).get(user_id) if with_salary else None
-    row = _row(m, profile, teaching_load(org, year).get(user_id, {}), _homeroom(org, year).get(user_id, []),
-               scheme, with_salary)
+    row = _row(m, profile, teaching_load(org, year, branch_id).get(user_id, {}),
+               _homeroom(org, year, branch_id).get(user_id, []), scheme, with_salary)
     row["note"] = profile.note if profile else ""
     row["updated_at"] = profile.updated_at if profile else None
     return row
 
 
 @transaction.atomic
-def update_profile(*, organization, user_id, actor, data, request=None):
+def update_profile(*, organization, user_id, actor, data, request=None, branch_id=None):
     _lock_org(organization)
-    if not Membership.objects.filter(organization=organization, user_id=user_id).exists():
+    if not _members(organization, branch_id).filter(user_id=user_id).exists():
         raise NotFound("Xodim topilmadi.")
     try:
         with transaction.atomic():
@@ -148,22 +166,26 @@ def update_profile(*, organization, user_id, actor, data, request=None):
     return profile
 
 
-def dependencies(org, user_id, year):
-    """Xodimni nofaol qilishdan oldin: unga bog'liq biriktirish, sinf rahbarligi, jadval va rejadagi darslar."""
-    if not Membership.objects.filter(organization=org, user_id=user_id).exists():
+def dependencies(org, user_id, year, branch_id=None):
+    """Xodimni nofaol qilishdan oldin: unga bog'liq biriktirish, sinf rahbarligi, jadval va rejadagi darslar.
+
+    `branch_id` berilsa xodim shu filialda bo'lishi va faqat shu filial sinflari hisoblanadi."""
+    if not _members(org, branch_id).filter(user_id=user_id).exists():
         raise NotFound("Xodim topilmadi.")
     hours = hours_map(org)
     assignments = [
         {"id": a.pk, "class_name": a.school_class.name, "subject_name": a.subject.name,
          "hours_per_week": hours.get((a.school_class.level_id, a.subject_id), 0)}
-        for a in TeachingAssignment.objects.filter(organization=org, teacher_id=user_id, school_class__year=year)
+        for a in _scoped(TeachingAssignment.objects.filter(organization=org, teacher_id=user_id,
+                                                           school_class__year=year), "school_class__branch_id", branch_id)
         .select_related("school_class__level", "subject")] if year else []
-    homeroom = _homeroom(org, year).get(user_id, [])
-    timetable = TimetableEntry.objects.filter(
-        organization=org, year=year, assignment__teacher_id=user_id).count() if year else 0
-    upcoming = SchoolLesson.objects.filter(
+    homeroom = _homeroom(org, year, branch_id).get(user_id, [])
+    timetable = _scoped(TimetableEntry.objects.filter(
+        organization=org, year=year, assignment__teacher_id=user_id), "school_class__branch_id", branch_id
+    ).count() if year else 0
+    upcoming = _scoped(SchoolLesson.objects.filter(
         organization=org, teacher_id=user_id, status=JournalLessonStatus.SCHEDULED,
-        date__gte=timezone.localdate()).count()
+        date__gte=timezone.localdate()), "school_class__branch_id", branch_id).count()
     return {"year": year.pk if year else None, "year_name": year.name if year else None,
             "assignments": assignments, "homeroom_classes": homeroom,
             "timetable_entries": timetable, "upcoming_lessons": upcoming,

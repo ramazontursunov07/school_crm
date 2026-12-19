@@ -296,9 +296,12 @@ def contract_balance(contract, now=None):
     return _row(contract, paid, klass, now)
 
 
-def debtors(organization, *, year=None, school_class=None, q="", min_debt=None, limit=None, now=None):
+def debtors(organization, *, year=None, school_class=None, q="", min_debt=None, limit=None, now=None,
+            branch_id=None):
     now = now or today()
     qs = SchoolContract.objects.filter(organization=organization).select_related("student")
+    if branch_id:
+        qs = qs.filter(student__branch_id=branch_id)
     if year:
         qs = qs.filter(year_id=year)
     if q:
@@ -335,10 +338,14 @@ def statement(contract, now=None):
     return {"summary": contract_balance(contract, now), "months": rows, "prepaid_left": left, "payments": payments}
 
 
-def summary(organization, start, end):
-    """Davr bo'yicha tushum: usullar, oylar va sinflar kesimida (bekor qilinganlar kirmaydi)."""
+def summary(organization, start, end, branch_id=None):
+    """Davr bo'yicha tushum: usullar, oylar va sinflar kesimida (bekor qilinganlar kirmaydi).
+
+    `branch_id` — faqat shu filial o'quvchilarining to'lovlari (filialga biriktirilgan xodim uchun)."""
     valid = SchoolPayment.objects.filter(organization=organization, status=SchoolPaymentStatus.VALID,
                                          paid_on__gte=start, paid_on__lte=end)
+    if branch_id:
+        valid = valid.filter(student__branch_id=branch_id)
     total = valid.aggregate(s=Sum("amount"), n=Count("id"))
     by_method = {r["method"]: r["s"] for r in valid.values("method").annotate(s=Sum("amount"))}
     by_month = {}
@@ -353,8 +360,10 @@ def summary(organization, start, end):
         name = f"{k.level.name}-{k.section}" if k else "Sinfsiz"
         by_class[name] = by_class.get(name, Decimal(0)) + p.amount
     voided = SchoolPayment.objects.filter(organization=organization, status=SchoolPaymentStatus.VOIDED,
-                                          paid_on__gte=start, paid_on__lte=end).aggregate(s=Sum("amount"),
-                                                                                        n=Count("id"))
+                                          paid_on__gte=start, paid_on__lte=end)
+    if branch_id:
+        voided = voided.filter(student__branch_id=branch_id)
+    voided = voided.aggregate(s=Sum("amount"), n=Count("id"))
     return {"start": start, "end": end, "total": total["s"] or Decimal(0), "count": total["n"],
             "by_method": by_method, "by_month": dict(sorted(by_month.items())),
             "by_class": dict(sorted(by_class.items())),

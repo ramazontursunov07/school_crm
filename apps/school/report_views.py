@@ -40,10 +40,7 @@ class _ReportMixin(SchoolMixin):
 
     def forced_branch(self):
         """Filialga biriktirilgan (egasi/direktor bo'lmagan) xodim faqat o'z filialini ko'radi."""
-        m = self.membership
-        if m.branch_id and m.role not in (roles.Role.OWNER, roles.Role.DIRECTOR):
-            return m.branch_id
-        return None
+        return self.forced_branch_id  # yagona qoida: OrganizationScopedMixin
 
     def branch_filter(self):
         raw = self.request.query_params.get("branch", "")

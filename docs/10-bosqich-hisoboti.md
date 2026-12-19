@@ -105,3 +105,33 @@ Qoida avvalgidek (`branch_scope`, `check_class_branch`, `check_branch_object`). 
 
 ### Qolgan ishlar (4-qism)
 Shartnoma, o'qish to'lovlari va qarzdorlar; xodimlar va ish haqi; hisobotlar; o'quvchi/ota-ona portali (u xodim emas, alohida ko'riladi).
+
+## 2-qadam, 4-qism: shartnoma, to'lov, qarzdorlar, xodimlar, hisobotlar (maktab)
+
+Maktab modulidagi filial izolyatsiyasi shu qism bilan yakunlandi. **Bu qism avval kamchilikni test bilan isbotlab, keyin tuzatildi:** yangi testlarning 13 tasidan 10 tasi tuzatishdan oldin muvaffaqiyatsiz edi
+(filialga biriktirilgan xodim boshqa filial shartnomalari, to'lovlari, qarzdorlari, xodimlari va yuklamasini ko'ra hamda o'zgartira olardi).
+
+| Qism | Qanday |
+|---|---|
+| Shartnomalar (ro'yxat, tafsilot, o'zgartirish, tugatish, hisob-kitob) | o'quvchi filiali bo'yicha (`student__branch_id`); boshqa filial `404` |
+| To'lovlar (ro'yxat, tafsilot, bekor qilish, CSV eksport) | o'quvchi filiali bo'yicha; `?student=`, `?contract=` kabi begona ID filtrlari natija bermaydi |
+| Shartnoma tuzish / to'lov qabul qilish | o'quvchi / shartnoma o'z filialida bo'lishi shart, aks holda `403 branch_forbidden` (filialsiz o'quvchi ham) |
+| Qarzdorlar, CSV eksport, moliya xulosasi | faqat o'z filiali o'quvchilari (`tuition.debtors/summary` ga `branch_id`); bekor qilingan to'lovlar jami ham shunday |
+| Xodimlar (ro'yxat, karta, profil, bog'liqliklar) | faqat o'z filialiga biriktirilgan a'zolar; boshqasi `404`; yuklama va sinf rahbarligi faqat o'z filiali sinflari bo'yicha |
+| Hisobotlar | filial majburiyati endi `OrganizationScopedMixin.forced_branch_id` dan olinadi (avval view ichida alohida nusxa edi) |
+| Ish haqi va xarajatlar (`school/salary`, `school/expenses`) | o'quv markazidagi 1-qadam qoidasi (`staff_scope`, xarajat filiali) shu view'larni ishlatgani uchun avtomatik amal qiladi |
+
+Egasi, direktor va filialga biriktirilmagan xodim — avvalgidek butun tashkilot bilan (testlar bilan tasdiqlangan).
+
+### Testlar
+`tests/school/test_branch_finance.py` (13 ta): ro'yxatlar, begona ID filtrlari, boshqa filial obyektlari `404`, o'zgartirish/bekor qilish/tugatish mumkin emasligi, boshqa filialga yaratish `403`,
+filialsiz o'quvchi yashirinligi, moliya xulosasi va CSV faqat o'z filialini ko'rsatishi, xodim ro'yxati/yuklamasi/bog'liqliklari, hisobotlar, chegarasiz rollar.
+Jami testlar: 1186, hammasi o'tdi (sandboxda ishga tushirilgan); `makemigrations --check`, `spectacular --fail-on-warn`, ruff toza. Model o'zgarmadi, migratsiya yo'q.
+
+### Qolgan ishlar
+- **Filiallar orasida o'quvchi/xodimni o'tkazish** uchun alohida nazorat qilinadigan amal (sabab, tarix va audit bilan) hali yo'q — keyingi qadam. Hozir filialni faqat egasi/direktor/biriktirilmagan xodim `PATCH` bilan o'zgartira oladi.
+- O'quvchi/ota-ona portali (`portal_views`) xodim emas, o'z farzandlari bilan ishlaydi; alohida ko'riladi.
+- Shartnoma raqamlari tashkilot va yil bo'yicha ketma-ket: filial xodimi o'z raqamlarida bo'shliq ko'rishi mumkin (boshqa filial shartnomalari soni haqida taxminiy ma'lumot). Raqamni filial bo'yicha yuritish alohida qaror talab qiladi.
+- O'qish haqi stavkalari (`fees`), o'quv dasturi va boshqa tashkilot sozlamalari filialga bog'lanmagan (ataylab; 2-qadam hisobotiga qarang).
+- Tashkilot a'zolari ro'yxati, takliflar va audit jurnali filial bo'yicha cheklanmagan (1-qadam hisobotidagi qoldiq).
+- 
