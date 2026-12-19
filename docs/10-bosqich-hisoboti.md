@@ -66,5 +66,27 @@ O'qituvchi to'qnashuvi tekshiruvi **filiallar bo'yicha cheklanmaydi**: bir o'qit
 - Filialsiz (NULL) sinf, o'quvchi va xonalar filialga biriktirilgan xodimga ko'rinmaydi.
 - O'qituvchi yuklamasi filial xodimiga faqat o'z filiali sinflari bo'yicha ko'rinadi (boshqa filialdagi darslar hisobga olinmaydi).
 
-### Keyingi (2-qism)
-Jurnal (darslar, davomat, baholar), uy vazifalari va imtihonlar, shartnoma va o'qish to'lovlari, qarzdorlar, xodimlar/ish haqi, hisobotlar, ota-ona/o'quvchi portali. Shundan keyin filiallar orasida o'quvchini alohida nazorat qilinadigan amal bilan o'tkazish (sabab va audit bilan).
+### Keyingi
+Uy vazifalari va imtihonlar, shartnoma va o'qish to'lovlari, qarzdorlar, xodimlar/ish haqi, hisobotlar, ota-ona/o'quvchi portali (3-qism). Shundan keyin filiallar orasida o'quvchini alohida nazorat qilinadigan amal bilan o'tkazish (sabab va audit bilan).
+
+## 2-qadam, 2-qism: maktab jurnali
+
+Qoida avvalgidek (`branch_scope`, `check_class_branch`, `check_branch_object`). Jurnal view'lari uchun `JournalMixin` (apps/school/journal_views.py) qo'shildi.
+
+| Qism | Qanday |
+|---|---|
+| Darslar (ro'yxat, tafsilot, o'zgartirish, o'chirish) | sinf filiali bo'yicha (`school_class__branch_id`); boshqa filial darsi `404` |
+| Qo'shimcha dars yaratish | biriktirilgan sinf o'z filialida bo'lishi shart, aks holda `403 branch_forbidden` |
+| Jadvaldan darslar yaratish (`lessons/generate`) | filial xodimi uchun faqat o'z filiali sinflari; boshqa filial sinfi `404`. Egasi/direktor/biriktirilmagan xodim uchun hamma sinflar |
+| Davomat (belgilash, ro'yxat, sinf xulosasi) | dars/sinf filiali bo'yicha |
+| Baholar (ro'yxat, tafsilot, o'zgartirish, o'chirish) | biriktirish sinfi filiali bo'yicha |
+| Baho qo'yish | sinf ham, o'quvchi ham o'z filialida bo'lishi shart (`403 branch_forbidden`) |
+| Fan jurnali, o'quvchi hisoboti | biriktirish/o'quvchi filiali bo'yicha, boshqasi `404` |
+
+`journal.generate_lessons` ga ixtiyoriy `branch_id` parametri qo'shildi (berilmasa xulq o'zgarmaydi).
+
+### Testlar
+`tests/school/test_branch_journal.py` (9 ta): ro'yxatlar, boshqa filial obyektlari `404`, o'zgartirib/o'chirib/belgilab bo'lmasligi, baho va qo'shimcha dars qoidalari, generatsiya, chegarasiz rollar. **Sandboxda ishga tushirilmadi**: o'zingizda `python manage.py test tests.school.test_branch_journal`, so'ng butun to'plam.
+
+### Qolgan ishlar (3-qism)
+Uy vazifalari va imtihonlar, shartnoma/o'qish to'lovlari/qarzdorlar, xodimlar va ish haqi, hisobotlar, portal.

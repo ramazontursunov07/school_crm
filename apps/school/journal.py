@@ -58,11 +58,12 @@ def _check_actor(role, user, *teacher_ids):
 
 
 @transaction.atomic
-def generate_lessons(*, organization, user, start, end, school_class=None, request=None):
+def generate_lessons(*, organization, user, start, end, school_class=None, branch_id=None, request=None):
     """Jadvaldan sanalar oralig'iga darslar yaratadi (bayramlar va o'quv yili tashqarisi o'tkazib yuboriladi).
     Takroriy chaqiruv xavfsiz: mavjud darslarga tegmaydi. Qaytaradi: yaratilganlar soni."""
     _lock_org(organization)
-    days = schedule_range(organization=organization, start=start, end=end, school_class=school_class)
+    days = schedule_range(organization=organization, start=start, end=end, school_class=school_class,
+                          branch_id=branch_id)
     have = set(SchoolLesson.objects.filter(organization=organization, date__gte=start, date__lte=end)
                .values_list("school_class_id", "date", "period_id"))
     new = []

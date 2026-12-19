@@ -66,12 +66,32 @@ def _grades(org):
         "student", "assignment__subject", "graded_by")
 
 
-class LessonListCreateView(SchoolMixin, generics.ListCreateAPIView):
+class JournalMixin(SchoolMixin):
+    """Jurnal view'lari uchun filial chegarasi (10-bosqich, 2-qadam, 2-qism)."""
+
+    def lessons(self):
+        return self.branch_scope(_lessons(self.organization), "school_class__branch_id")
+
+    def grades(self):
+        return self.branch_scope(_grades(self.organization), "assignment__school_class__branch_id")
+
+    def classes(self):
+        return self.branch_scope(SchoolClass.objects.filter(organization=self.organization))
+
+    def assignments(self):
+        return self.branch_scope(TeachingAssignment.objects.filter(organization=self.organization),
+                                 "school_class__branch_id")
+
+    def students(self):
+        return self.branch_scope(SchoolStudent.objects.filter(organization=self.organization))
+
+
+class LessonListCreateView(JournalMixin, generics.ListCreateAPIView):
     serializer_class = SchoolLessonSerializer
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        qs = _lessons(self.organization)
+        qs = self.lessons()
         p = self.request.query_params
         for param, field in (("school_class", "school_class_id"), ("assignment", "assignment_id"),
                              ("teacher", "teacher_id"), ("year", "year_id")):
@@ -97,14 +117,15 @@ class LessonListCreateView(SchoolMixin, generics.ListCreateAPIView):
         ser = SchoolLessonCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
+        self.check_class_branch(d["assignment"].school_class)
         obj = svc.create_lesson(organization=self.organization, user=request.user, assignment=d["assignment"],
                                 date=d["date"], period=d["period"], topic=d["topic"],
                                 classroom=d.get("classroom"), request=request)
-        return Response(SchoolLessonSerializer(_lessons(self.organization).get(pk=obj.pk)).data,
+        return Response(SchoolLessonSerializer(self.lessons().get(pk=obj.pk)).data,
                         status=status.HTTP_201_CREATED)
 
 
-class LessonGenerateView(SchoolMixin, APIView):
+class LessonGenerateView(JournalMixin, APIView):
     http_method_names = ["post", "options"]
     permission_map = {"POST": roles.SCHOOL_MANAGE}
 
@@ -113,19 +134,19 @@ class LessonGenerateView(SchoolMixin, APIView):
         ser = SchoolLessonGenerateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
-        klass = get_object_or_404(SchoolClass.objects.filter(organization=self.organization),
-                                  pk=d["school_class"]) if d.get("school_class") else None
+        klass = get_object_or_404(self.classes(), pk=d["school_class"]) if d.get("school_class") else None
         n = svc.generate_lessons(organization=self.organization, user=request.user, start=d["from_date"],
-                                 end=d["to_date"], school_class=klass, request=request)
+                                 end=d["to_date"], school_class=klass, branch_id=self.forced_branch_id,
+                                 request=request)
         return Response({"created": n}, status=status.HTTP_201_CREATED)
 
 
-class LessonDetailView(SchoolMixin, APIView):
+class LessonDetailView(JournalMixin, APIView):
     http_method_names = ["get", "patch", "delete", "head", "options"]
     permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_JOURNAL, "DELETE": roles.SCHOOL_MANAGE}
 
     def _obj(self, pk):
-        return get_object_or_404(_lessons(self.organization), pk=pk)
+        return get_object_or_404(self.lessons(), pk=pk)
 
     @extend_schema(responses=SchoolLessonSerializer)
     def get(self, request, org_id, pk):
@@ -146,13 +167,14 @@ class LessonDetailView(SchoolMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class LessonAttendanceView(SchoolMixin, APIView):
+class LessonAttendanceView(JournalMixin, APIView):
     http_method_names = ["get", "put", "options"]
     permission_map = {"GET": roles.SCHOOL_VIEW, "PUT": roles.SCHOOL_JOURNAL}
 
     def _lesson(self, pk):
-        return get_object_or_404(SchoolLesson.objects.filter(organization=self.organization)
-                                 .select_related("school_class"), pk=pk)
+        return get_object_or_404(self.branch_scope(
+            SchoolLesson.objects.filter(organization=self.organization), "school_class__branch_id")
+            .select_related("school_class"), pk=pk)
 
     @staticmethod
     def _items(pairs):
@@ -178,7 +200,7 @@ class LessonAttendanceView(SchoolMixin, APIView):
         return Response(SchoolRosterItemSerializer(self._items(pairs), many=True).data)
 
 
-class AttendanceSummaryView(SchoolMixin, APIView):
+class AttendanceSummaryView(JournalMixin, APIView):
     http_method_names = ["get", "head", "options"]
     permission_map = READ
 
@@ -188,20 +210,19 @@ class AttendanceSummaryView(SchoolMixin, APIView):
         p = request.query_params
         if _int(p, "school_class") is None:
             raise ValidationError({"school_class": ["Sinfni tanlang."]})
-        klass = get_object_or_404(SchoolClass.objects.filter(organization=self.organization),
-                                  pk=_int(p, "school_class"))
+        klass = get_object_or_404(self.classes(), pk=_int(p, "school_class"))
         end = _date(p, "to", svc.today())
         start = _date(p, "from", end - timedelta(days=29))
         rows = svc.attendance_summary(organization=self.organization, school_class=klass, start=start, end=end)
         return Response(AttendanceSummarySerializer(rows, many=True).data)
 
 
-class GradeListCreateView(SchoolMixin, generics.ListCreateAPIView):
+class GradeListCreateView(JournalMixin, generics.ListCreateAPIView):
     serializer_class = GradeSerializer
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_JOURNAL}
 
     def get_queryset(self):
-        qs = _grades(self.organization)
+        qs = self.grades()
         p = self.request.query_params
         for param, field in (("student", "student_id"), ("assignment", "assignment_id"),
                              ("school_class", "assignment__school_class_id"), ("term", "term_id"),
@@ -228,20 +249,22 @@ class GradeListCreateView(SchoolMixin, generics.ListCreateAPIView):
         ser = GradeCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
+        self.check_class_branch(d["assignment"].school_class)
+        self.check_branch_object(d["student"].branch_id)
         obj = svc.add_grade(organization=self.organization, user=request.user, role=self.membership.role,
                             assignment=d["assignment"], student=d["student"], kind=d["kind"], date=d["date"],
                             value=d.get("value"), letter=d.get("letter"), term=d.get("term"),
                             lesson=d.get("lesson"), comment=d["comment"], request=request)
-        return Response(GradeSerializer(_grades(self.organization).get(pk=obj.pk)).data,
+        return Response(GradeSerializer(self.grades().get(pk=obj.pk)).data,
                         status=status.HTTP_201_CREATED)
 
 
-class GradeDetailView(SchoolMixin, APIView):
+class GradeDetailView(JournalMixin, APIView):
     http_method_names = ["get", "patch", "delete", "head", "options"]
     permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_JOURNAL, "DELETE": roles.SCHOOL_JOURNAL}
 
     def _obj(self, pk):
-        return get_object_or_404(_grades(self.organization), pk=pk)
+        return get_object_or_404(self.grades(), pk=pk)
 
     @extend_schema(responses=GradeSerializer)
     def get(self, request, org_id, pk):
@@ -263,7 +286,7 @@ class GradeDetailView(SchoolMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class JournalView(SchoolMixin, APIView):
+class JournalView(JournalMixin, APIView):
     """Fan jurnali: bitta biriktirish (sinf + fan) bo'yicha darslar, davomat va baholar jadvali."""
 
     http_method_names = ["get", "head", "options"]
@@ -276,8 +299,7 @@ class JournalView(SchoolMixin, APIView):
         p = request.query_params
         if _int(p, "assignment") is None:
             raise ValidationError({"assignment": ["Fan biriktirilishini tanlang."]})
-        a = get_object_or_404(TeachingAssignment.objects.filter(organization=self.organization)
-                              .select_related("school_class__year"), pk=_int(p, "assignment"))
+        a = get_object_or_404(self.assignments().select_related("school_class__year"), pk=_int(p, "assignment"))
         if _int(p, "term") is not None:
             t = get_object_or_404(Term.objects.filter(year=a.school_class.year), pk=_int(p, "term"))
             start, end = t.start_date, t.end_date
@@ -292,7 +314,7 @@ class JournalView(SchoolMixin, APIView):
         return Response(JournalSerializer(data).data)
 
 
-class StudentReportView(SchoolMixin, APIView):
+class StudentReportView(JournalMixin, APIView):
     http_method_names = ["get", "head", "options"]
     permission_map = READ
 
@@ -300,7 +322,7 @@ class StudentReportView(SchoolMixin, APIView):
                    responses=StudentReportSerializer)
     def get(self, request, org_id, pk):
         org = self.organization
-        student = get_object_or_404(SchoolStudent.objects.filter(organization=org), pk=pk)
+        student = get_object_or_404(self.students(), pk=pk)
         p = request.query_params
         years = AcademicYear.objects.filter(organization=org)
         year = get_object_or_404(years, pk=_int(p, "year")) if _int(p, "year") else (
