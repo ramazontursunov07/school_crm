@@ -32,7 +32,7 @@ def _q(params):
 
 class _StudentBase(SchoolMixin):
     def students(self):
-        return SchoolStudent.objects.filter(organization=self.organization).prefetch_related(
+        return self.branch_scope(SchoolStudent.objects.filter(organization=self.organization)).prefetch_related(
             "guardian_links__guardian", "enrollments__school_class__level")
 
     def get_student(self):
@@ -68,9 +68,11 @@ class StudentListCreateView(_StudentBase, generics.ListCreateAPIView):
         return qs
 
     def perform_create(self, serializer):
+        data = self.enforce_branch(dict(serializer.validated_data))
+        if data.get("school_class") is not None:
+            self.check_class_branch(data["school_class"])
         serializer.instance = registry.create_student(
-            organization=self.organization, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+            organization=self.organization, user=self.request.user, data=data, request=self.request)
 
 
 class StudentDetailView(_StudentBase, generics.RetrieveUpdateAPIView):
@@ -86,7 +88,8 @@ class StudentDetailView(_StudentBase, generics.RetrieveUpdateAPIView):
     def perform_update(self, serializer):
         serializer.instance = registry.update_student(
             student=serializer.instance, user=self.request.user,
-            data=serializer.validated_data, request=self.request)
+            data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
+            request=self.request)
 
 
 class StudentGuardianCreateView(_StudentBase, APIView):
@@ -120,6 +123,7 @@ class StudentEnrollView(_StudentBase, APIView):
         student = self.get_student()
         serializer = SchoolEnrollInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        self.check_class_branch(serializer.validated_data["school_class"])
         enrollment = registry.enroll_student(
             student=student, school_class=serializer.validated_data["school_class"],
             joined_on=serializer.validated_data.get("date"), user=request.user, request=request)
@@ -134,6 +138,7 @@ class StudentTransferView(_StudentBase, APIView):
         student = self.get_student()
         serializer = SchoolEnrollInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        self.check_class_branch(serializer.validated_data["school_class"])
         enrollment = registry.transfer_student(
             student=student, school_class=serializer.validated_data["school_class"],
             on=serializer.validated_data.get("date"), user=request.user, request=request)
@@ -162,11 +167,12 @@ class ClassStudentsView(SchoolMixin, generics.ListAPIView):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return SchoolStudent.objects.none()
-        school_class = get_object_or_404(SchoolClass.objects.filter(organization=self.organization), pk=self.kwargs["pk"])
-        return SchoolStudent.objects.filter(
+        school_class = get_object_or_404(
+            self.branch_scope(SchoolClass.objects.filter(organization=self.organization)), pk=self.kwargs["pk"])
+        return self.branch_scope(SchoolStudent.objects.filter(
             organization=self.organization, enrollments__school_class=school_class,
             enrollments__status=EnrollmentStatus.ACTIVE,
-        ).prefetch_related("guardian_links__guardian", "enrollments__school_class__level")
+        )).prefetch_related("guardian_links__guardian", "enrollments__school_class__level")
 
 
 # --- Qabul arizalari --------------------------------------------------------------
@@ -254,6 +260,7 @@ class AdmissionEnrollView(_AdmissionAction):
     def post(self, request, org_id, pk):
         serializer = AdmissionEnrollSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        self.check_class_branch(serializer.validated_data["school_class"])
         admission = registry.enroll_admission(
             admission=self.get_admission(), school_class=serializer.validated_data["school_class"],
             joined_on=serializer.validated_data.get("joined_on"), user=request.user, request=request)

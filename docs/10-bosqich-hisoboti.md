@@ -34,4 +34,37 @@ Filialga biriktirilgan (`membership.branch`) va egasi/direktor **bo'lmagan** xod
 - Tashkilot a'zolari ro'yxati, takliflar va audit jurnali hali filial bo'yicha cheklanmagan (ularga ruxsat rollar orqali berilgan).
 - «Filiallar orasida o'quvchi/xodimni o'tkazish» uchun alohida nazorat qilinadigan amal hali yo'q: hozir filialni faqat egasi/direktor/biriktirilmagan xodim `PATCH` bilan o'zgartira oladi. Alohida o'tkazish amali (sabab va audit bilan) keyingi qadamda.
 - Haqiqiy foydalanuvchilar bilan qo'lda sinov o'tkazilmadi; tekshiruv avtomatik testlar bilan.
-- 
+
+## 2-qadam: filial izolyatsiyasi, maktab moduli (1-qism)
+
+1-qadamdagi qoida (`OrganizationScopedMixin`: `branch_scope`, `enforce_branch`) endi maktabga ham qo'llandi. Maktab moduli katta bo'lgani uchun u ikki qismga bo'lindi; bu **1-qism**.
+
+### Qoida (CRM bilan bir xil)
+Filialga biriktirilgan va egasi/direktor **bo'lmagan** xodim faqat o'z filiali ma'lumotini ko'radi va o'zgartiradi. Boshqa filial obyekti: `404`. Boshqa filialga yozish, ko'chirish yoki bog'lash: `403 branch_forbidden`. Yaratishda filial ko'rsatilmasa, o'z filiali qo'yiladi. Biriktirilmagan xodim, egasi va direktor butun tashkilot bilan ishlaydi.
+Maktabda filial faqat 3 modelda bor (`SchoolClass`, `SchoolStudent`, `Classroom`), qolganlari ular orqali bog'lanadi.
+
+### Bu qismda cheklangan
+| Qism | Qanday |
+|---|---|
+| Sinflar (ro'yxat, tafsilot, o'zgartirish, o'chirish, reja) | `branch` bo'yicha; yaratish/tahrirlashda `enforce_branch` |
+| O'qituvchi biriktirish (sinfga, ro'yxat, tafsilot), o'qituvchi yuklamasi | sinf filiali bo'yicha (`school_class__branch_id`) |
+| O'quvchilar (ro'yxat, tafsilot, ota-onalar, sinflar tarixi, sinf o'quvchilari) | `branch` bo'yicha; yaratish/tahrirlashda `enforce_branch` |
+| Sinfga joylash, o'tkazish, qabul arizasini sinfga yozish | sinf o'z filialida bo'lishi shart, aks holda `403 branch_forbidden` |
+| Xonalar | `branch` bo'yicha |
+| Dars jadvali (ro'yxat, tafsilot, hafta, sana oralig'i, qoplanish) | sinf filiali bo'yicha; jadvalga qo'yishda sinf va xona o'z filialida bo'lishi shart (filialsiz xona ruxsat etiladi) |
+
+`schedule_range` va `coverage` xizmatlariga ixtiyoriy `branch_id` parametri qo'shildi (berilmasa xulq o'zgarmaydi).
+O'qituvchi to'qnashuvi tekshiruvi **filiallar bo'yicha cheklanmaydi**: bir o'qituvchi ikki filialda bir vaqtda dars bera olmaydi, filial xodimi ham shu to'qnashuvni oladi (xato bergan holda boshqa filial ma'lumotini ko'rsatmaydi).
+
+### Testlar
+`tests/school/test_branch_isolation.py`: ro'yxatlar faqat o'z filialini ko'rsatadi, boshqa filial obyektlari `404`, o'zgartirib/o'chirib bo'lmaydi, boshqa filialga yaratish/ko'chirish/joylash `403`, jadval va xonaga bog'lash qoidalari, chegarasiz rollar (egasi, direktor, biriktirilmagan admin) hammasini ko'radi, filialsiz yozuvlar filial xodimiga ko'rinmaydi, o'qituvchi to'qnashuvi filiallar bo'yicha saqlanadi.
+**Bu testlar sandboxda ishga tushirilmadi** (Django o'rnatilmagan): o'zingizda `python manage.py test tests.school.test_branch_isolation`, so'ng butun to'plamni ishga tushiring.
+
+### Bu qismda ataylab cheklanmagan
+- **Tashkilot darajasidagi sozlamalar:** o'quv yillari, davrlar, sinf darajalari, fanlar, o'quv dasturi, qo'ng'iroqlar, bayramlar, maktab sozlamalari (bularni filial emas, tashkilot belgilaydi).
+- **Qabul arizalari (`Admission`):** modelda filial yo'q (hali o'quvchi emas), tashkilot darajasida qoladi; filial xodimi uni faqat o'z filiali sinfiga yoza oladi.
+- Filialsiz (NULL) sinf, o'quvchi va xonalar filialga biriktirilgan xodimga ko'rinmaydi.
+- O'qituvchi yuklamasi filial xodimiga faqat o'z filiali sinflari bo'yicha ko'rinadi (boshqa filialdagi darslar hisobga olinmaydi).
+
+### Keyingi (2-qism)
+Jurnal (darslar, davomat, baholar), uy vazifalari va imtihonlar, shartnoma va o'qish to'lovlari, qarzdorlar, xodimlar/ish haqi, hisobotlar, ota-ona/o'quvchi portali. Shundan keyin filiallar orasida o'quvchini alohida nazorat qilinadigan amal bilan o'tkazish (sabab va audit bilan).

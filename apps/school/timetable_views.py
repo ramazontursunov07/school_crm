@@ -35,6 +35,11 @@ def _int(params, name):
     return int(v) if v.isdigit() else None
 
 
+def _entries(view):
+    """Jadval yozuvlari; filialga biriktirilgan xodim uchun faqat o'z filiali sinflariniki."""
+    return view.branch_scope(svc.entries_qs(view.organization), "school_class__branch_id")
+
+
 def _parse_date(value, field):
     try:
         return date.fromisoformat(value)
@@ -48,7 +53,7 @@ class ClassroomListCreateView(SchoolMixin, generics.ListCreateAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        qs = Classroom.objects.filter(organization=self.organization)
+        qs = self.branch_scope(Classroom.objects.filter(organization=self.organization))
         p = self.request.query_params
         if p.get("active") in ("1", "true"):
             qs = qs.filter(is_active=True)
@@ -62,7 +67,8 @@ class ClassroomListCreateView(SchoolMixin, generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.instance = svc.create_classroom(organization=self.organization, user=self.request.user,
-                                                   data=dict(serializer.validated_data), request=self.request)
+                                                   data=self.enforce_branch(dict(serializer.validated_data)),
+                                                   request=self.request)
 
 
 class ClassroomDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
@@ -71,11 +77,12 @@ class ClassroomDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
     permission_map = DETAIL
 
     def get_queryset(self):
-        return Classroom.objects.filter(organization=self.organization)
+        return self.branch_scope(Classroom.objects.filter(organization=self.organization))
 
     def perform_update(self, serializer):
         svc.update_classroom(classroom=serializer.instance, user=self.request.user,
-                             data=dict(serializer.validated_data), request=self.request)
+                             data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
+                             request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
@@ -139,7 +146,7 @@ class TimetableListCreateView(SchoolMixin, generics.ListCreateAPIView):
     def get_queryset(self):
         p = self.request.query_params
         year = svc.resolve_year(self.organization, _int(p, "year"))
-        qs = svc.entries_qs(self.organization)
+        qs = _entries(self)
         if year is None:
             return qs.none()
         qs = qs.filter(year=year)
@@ -158,10 +165,13 @@ class TimetableListCreateView(SchoolMixin, generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         d = serializer.validated_data
+        self.check_branch_object(d["assignment"].school_class.branch_id)
+        if d.get("classroom") is not None:
+            self.check_branch_object(d["classroom"].branch_id, allow_null=True)
         obj = svc.add_entry(organization=self.organization, user=self.request.user, assignment=d["assignment"],
                             weekday=d["weekday"], period=d["period"], classroom=d.get("classroom"),
                             request=self.request)
-        serializer.instance = svc.entries_qs(self.organization).get(pk=obj.pk)
+        serializer.instance = _entries(self).get(pk=obj.pk)
 
 
 class TimetableDetailView(SchoolMixin, APIView):
@@ -169,7 +179,7 @@ class TimetableDetailView(SchoolMixin, APIView):
     permission_map = DETAIL
 
     def _obj(self, pk):
-        return get_object_or_404(svc.entries_qs(self.organization), pk=pk)
+        return get_object_or_404(_entries(self), pk=pk)
 
     @extend_schema(responses=TimetableEntrySerializer)
     def get(self, request, org_id, pk):
@@ -180,6 +190,8 @@ class TimetableDetailView(SchoolMixin, APIView):
         entry = self._obj(pk)
         ser = TimetableMoveSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
+        if ser.validated_data.get("classroom") is not None:
+            self.check_branch_object(ser.validated_data["classroom"].branch_id, allow_null=True)
         svc.move_entry(entry=entry, user=request.user, data=dict(ser.validated_data), request=request)
         return Response(TimetableEntrySerializer(self._obj(pk)).data)
 
@@ -204,7 +216,7 @@ class TimetableWeekView(SchoolMixin, APIView):
         if len(keys) != 1:
             raise ValidationError({"detail": ["school_class, teacher yoki classroom dan aynan bittasini bering."]})
         year = svc.resolve_year(self.organization, _int(p, "year"))
-        qs = svc.entries_qs(self.organization).filter(year=year) if year else TimetableEntry.objects.none()
+        qs = _entries(self).filter(year=year) if year else TimetableEntry.objects.none()
         field = {"school_class": "school_class_id", "teacher": "assignment__teacher_id",
                  "classroom": "classroom_id"}[keys[0]]
         qs = qs.filter(**{field: _int(p, keys[0])})
@@ -232,16 +244,16 @@ class ScheduleView(SchoolMixin, APIView):
         start = _parse_date(p["from"], "from") if p.get("from") else date.today()
         end = _parse_date(p["to"], "to") if p.get("to") else start + timedelta(days=6)
         org = self.organization
-        klass = get_object_or_404(SchoolClass.objects.filter(organization=org), pk=_int(p, "school_class")) \
-            if _int(p, "school_class") else None
+        klass = get_object_or_404(self.branch_scope(SchoolClass.objects.filter(organization=org)),
+                                  pk=_int(p, "school_class")) if _int(p, "school_class") else None
         teacher = None
         if _int(p, "teacher"):
             teacher = get_object_or_404(User.objects.filter(
                 memberships__organization=org, memberships__is_active=True), pk=_int(p, "teacher"))
-        room = get_object_or_404(Classroom.objects.filter(organization=org), pk=_int(p, "classroom")) \
-            if _int(p, "classroom") else None
+        room = get_object_or_404(self.branch_scope(Classroom.objects.filter(organization=org)),
+                                 pk=_int(p, "classroom")) if _int(p, "classroom") else None
         days = svc.schedule_range(organization=org, start=start, end=end, school_class=klass, teacher=teacher,
-                                  classroom=room)
+                                  classroom=room, branch_id=self.forced_branch_id)
         return Response(ScheduleDaySerializer(days, many=True).data)
 
 
@@ -256,10 +268,11 @@ class CoverageView(SchoolMixin, APIView):
         year = svc.resolve_year(self.organization, _int(p, "year"))
         if year is None:
             return Response([])
-        klass = get_object_or_404(SchoolClass.objects.filter(organization=self.organization),
+        klass = get_object_or_404(self.branch_scope(SchoolClass.objects.filter(organization=self.organization)),
                                   pk=_int(p, "school_class")) if _int(p, "school_class") else None
         return Response(CoverageSerializer(svc.coverage(organization=self.organization, year=year,
-                                                        school_class=klass), many=True).data)
+                                                        school_class=klass, branch_id=self.forced_branch_id),
+                                           many=True).data)
 
 
 class HolidayListCreateView(SchoolMixin, generics.ListCreateAPIView):

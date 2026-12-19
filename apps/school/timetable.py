@@ -323,7 +323,7 @@ def resolve_year(org, year_id=None):
     return years.filter(pk=year_id).first() if year_id else years.filter(is_current=True).first()
 
 
-def schedule_range(*, organization, start, end, school_class=None, teacher=None, classroom=None):
+def schedule_range(*, organization, start, end, school_class=None, teacher=None, classroom=None, branch_id=None):
     """Sanalar oralig'idagi dars rejasi: haftalik jadval + o'quv yili chegarasi + bayramlar. Bazaga yozilmaydi."""
     if end < start:
         raise ValidationError({"to": ["Tugash sanasi boshlanishdan oldin bo'lmasin."]})
@@ -332,6 +332,8 @@ def schedule_range(*, organization, start, end, school_class=None, teacher=None,
     years = list(AcademicYear.objects.filter(organization=organization, start_date__lte=end, end_date__gte=start))
     holidays = list(Holiday.objects.filter(organization=organization, start_date__lte=end, end_date__gte=start))
     qs = entries_qs(organization).filter(year__in=years)
+    if branch_id:  # filialga biriktirilgan xodim faqat o'z filiali sinflari jadvalini ko'radi
+        qs = qs.filter(school_class__branch_id=branch_id)
     if school_class:
         qs = qs.filter(school_class=school_class)
     if teacher:
@@ -354,9 +356,11 @@ def schedule_range(*, organization, start, end, school_class=None, teacher=None,
     return out
 
 
-def coverage(*, organization, year, school_class=None):
+def coverage(*, organization, year, school_class=None, branch_id=None):
     """Har sinf bo'yicha: dasturdagi soat va jadvalga qo'yilgani (jadval to'liqligini nazorat qilish)."""
     classes = SchoolClass.objects.filter(organization=organization, year=year, is_active=True).select_related("level")
+    if branch_id:
+        classes = classes.filter(branch_id=branch_id)
     if school_class:
         classes = classes.filter(pk=school_class.pk)
     placed = defaultdict(int)

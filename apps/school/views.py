@@ -37,6 +37,19 @@ class SchoolMixin(OrganizationScopedMixin):
         if self.organization.type != Organization.Type.PRIVATE_SCHOOL:
             raise PermissionDenied("Bu bo'lim faqat xususiy maktablar uchun.", code="not_private_school")
 
+    # --- Filial chegarasi (10-bosqich, 2-qadam) -----------------------------------------------------
+    # Filialga biriktirilgan (egasi/direktor bo'lmagan) xodim faqat o'z filiali sinflari, o'quvchilari, xonalari
+    # va jadvali bilan ishlaydi. Boshqa filial obyekti `404`, unga yozish/ulash urinishi `403 branch_forbidden`.
+
+    def check_branch_object(self, branch_id, allow_null=False):
+        """Yozishda: bog'lanayotgan obyekt (sinf, xona) xodimning filialida bo'lishi shart."""
+        forced = self.forced_branch_id
+        if forced and branch_id != forced and not (allow_null and branch_id is None):
+            raise PermissionDenied("Siz faqat o'z filialingiz bilan ishlay olasiz.", code="branch_forbidden")
+
+    def check_class_branch(self, school_class):
+        self.check_branch_object(school_class.branch_id)
+
 
 # --- Sozlamalar ---------------------------------------------------------------------
 
@@ -204,7 +217,7 @@ class ClassListCreateView(SchoolMixin, generics.ListCreateAPIView):
     permission_map = {"GET": roles.SCHOOL_VIEW, "POST": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        qs = SchoolClass.objects.filter(organization=self.organization).select_related(
+        qs = self.branch_scope(SchoolClass.objects.filter(organization=self.organization)).select_related(
             "level", "year", "homeroom_teacher").annotate(
             students_count=Count("enrollments", filter=Q(enrollments__status="active")))
         p = self.request.query_params
@@ -225,7 +238,8 @@ class ClassListCreateView(SchoolMixin, generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.instance = services.create_class(organization=self.organization, user=self.request.user,
-                                                    data=dict(serializer.validated_data), request=self.request)
+                                                    data=self.enforce_branch(dict(serializer.validated_data)),
+                                                    request=self.request)
 
 
 class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
@@ -234,13 +248,14 @@ class ClassDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
     permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        return SchoolClass.objects.filter(organization=self.organization).select_related(
+        return self.branch_scope(SchoolClass.objects.filter(organization=self.organization)).select_related(
             "level", "year", "homeroom_teacher").annotate(
             students_count=Count("enrollments", filter=Q(enrollments__status="active")))
 
     def perform_update(self, serializer):
         services.update_class(school_class=serializer.instance, user=self.request.user,
-                              data=dict(serializer.validated_data), request=self.request)
+                              data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
+                              request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
@@ -351,7 +366,8 @@ class ClassAssignmentListCreateView(SchoolMixin, generics.ListCreateAPIView):
     pagination_class = None
 
     def school_class(self):
-        return get_object_or_404(SchoolClass.objects.filter(organization=self.organization), pk=self.kwargs["pk"])
+        return get_object_or_404(self.branch_scope(SchoolClass.objects.filter(organization=self.organization)),
+                                 pk=self.kwargs["pk"])
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -374,7 +390,7 @@ class ClassPlanView(SchoolMixin, APIView):
 
     @extend_schema(responses=ClassPlanSerializer)
     def get(self, request, org_id, pk):
-        klass = get_object_or_404(SchoolClass.objects.filter(organization=self.organization), pk=pk)
+        klass = get_object_or_404(self.branch_scope(SchoolClass.objects.filter(organization=self.organization)), pk=pk)
         assigned = {a.subject_id: a for a in
                     TeachingAssignment.objects.filter(school_class=klass).select_related("teacher")}
         items = []
@@ -396,8 +412,8 @@ class AssignmentListView(SchoolMixin, generics.ListAPIView):
     permission_map = {"GET": roles.SCHOOL_VIEW}
 
     def get_queryset(self):
-        qs = TeachingAssignment.objects.filter(organization=self.organization).select_related(
-            "subject", "teacher", "school_class__level")
+        qs = self.branch_scope(TeachingAssignment.objects.filter(organization=self.organization),
+                               "school_class__branch_id").select_related("subject", "teacher", "school_class__level")
         p = self.request.query_params
         for name, field in (("teacher", "teacher_id"), ("subject", "subject_id"), ("school_class", "school_class_id"),
                             ("year", "school_class__year_id")):
@@ -420,8 +436,8 @@ class AssignmentDetailView(SchoolMixin, generics.RetrieveUpdateDestroyAPIView):
     permission_map = {"GET": roles.SCHOOL_VIEW, "PATCH": roles.SCHOOL_MANAGE, "DELETE": roles.SCHOOL_MANAGE}
 
     def get_queryset(self):
-        return TeachingAssignment.objects.filter(organization=self.organization).select_related(
-            "subject", "teacher", "school_class__level")
+        return self.branch_scope(TeachingAssignment.objects.filter(organization=self.organization),
+                                 "school_class__branch_id").select_related("subject", "teacher", "school_class__level")
 
     @extend_schema(request=AssignmentTeacherSerializer, responses=AssignmentSerializer)
     def patch(self, request, *args, **kwargs):
@@ -452,7 +468,8 @@ class TeacherLoadView(SchoolMixin, APIView):
         hours = {(c.level_id, c.subject_id): c.hours_per_week
                  for c in CurriculumItem.objects.filter(organization=self.organization)}
         rows = {}
-        qs = TeachingAssignment.objects.filter(school_class__year=year).select_related("teacher", "school_class")
+        qs = self.branch_scope(TeachingAssignment.objects.filter(school_class__year=year),
+                               "school_class__branch_id").select_related("teacher", "school_class")
         for a in qs:
             r = rows.setdefault(a.teacher_id, {
                 "teacher": a.teacher_id, "teacher_name": a.teacher.get_full_name().strip() or a.teacher.username,
