@@ -5,7 +5,9 @@ from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.organizations import roles
+from apps.organizations import roles, transfers
+from apps.organizations.models import BranchTransfer
+from apps.organizations.serializers import BranchTransferInputSerializer, BranchTransferSerializer
 
 from apps.crm.models import LeadSource
 from apps.marketplace.models import Application
@@ -24,6 +26,7 @@ from .registry_serializers import (
     SchoolStudentGuardianSerializer,
 )
 from .views import SchoolMixin
+from .services import SchoolConflict
 
 
 def _q(params):
@@ -37,6 +40,33 @@ class _StudentBase(SchoolMixin):
 
     def get_student(self):
         return get_object_or_404(self.students(), pk=self.kwargs["pk"])
+
+
+def _check_school_student_transfer(student, to_branch):
+    """Faol sinfi boshqa filialda qolgan o'quvchini o'tkazib bo'lmaydi: avval sinfdan chiqariladi/ko'chiriladi."""
+    blocking = ClassEnrollment.objects.filter(student=student, status=EnrollmentStatus.ACTIVE).exclude(
+        school_class__branch__isnull=True).exclude(school_class__branch_id=to_branch.pk)
+    if blocking.exists():
+        raise SchoolConflict("has_active_class", "O'quvchi boshqa filial sinfida o'qiyapti. Avval sinfdan chiqaring.")
+
+
+class StudentBranchTransferView(_StudentBase, APIView):
+    """Maktab o'quvchisini boshqa filialga o'tkazish (faqat egasi/direktor; sabab, tarix va audit bilan)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.BRANCH_TRANSFER}
+
+    @extend_schema(request=BranchTransferInputSerializer, responses={201: BranchTransferSerializer})
+    def post(self, request, org_id, pk):
+        student = self.get_student()
+        data = BranchTransferInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        transfer = transfers.transfer_branch(
+            kind=BranchTransfer.Kind.SCHOOL_STUDENT, obj=student,
+            to_branch_id=data.validated_data["to_branch"], reason=data.validated_data["reason"],
+            actor_membership=self.membership, name=student.full_name, request=request,
+            check=_check_school_student_transfer)
+        return Response(BranchTransferSerializer(transfer).data, status=status.HTTP_201_CREATED)
 
 
 class StudentListCreateView(_StudentBase, generics.ListCreateAPIView):
@@ -86,10 +116,11 @@ class StudentDetailView(_StudentBase, generics.RetrieveUpdateAPIView):
         return self.students()
 
     def perform_update(self, serializer):
+        data = self.enforce_branch(dict(serializer.validated_data), current=serializer.instance)
+        data = self.reject_branch_change(data, serializer.instance)
         serializer.instance = registry.update_student(
             student=serializer.instance, user=self.request.user,
-            data=self.enforce_branch(dict(serializer.validated_data), current=serializer.instance),
-            request=self.request)
+            data=data, request=self.request)
 
 
 class StudentGuardianCreateView(_StudentBase, APIView):

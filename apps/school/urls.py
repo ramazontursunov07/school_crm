@@ -39,6 +39,7 @@ urlpatterns = [
     path(O + "classes/<int:pk>/students/", r.ClassStudentsView.as_view(), name="school-class-students"),
     path(O + "students/", r.StudentListCreateView.as_view(), name="school-student-list"),
     path(O + "students/<int:pk>/", r.StudentDetailView.as_view(), name="school-student-detail"),
+    path(O + "students/<int:pk>/transfer-branch/", r.StudentBranchTransferView.as_view(), name="school-student-transfer-branch"),
     path(O + "students/<int:pk>/guardians/", r.StudentGuardianCreateView.as_view(), name="school-student-guardians"),
     path(O + "students/<int:pk>/guardians/<int:guardian_id>/", r.StudentGuardianDeleteView.as_view(),
          name="school-student-guardian-delete"),

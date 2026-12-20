@@ -7,12 +7,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.marketplace.models import Application
-from apps.organizations import roles
-from apps.organizations.models import Organization
+from apps.organizations import roles, transfers
+from apps.organizations.models import BranchTransfer, Organization
+from apps.organizations.serializers import BranchTransferInputSerializer, BranchTransferSerializer
 from apps.organizations.permissions import OrganizationScopedMixin
 
 from . import services
-from .models import Guardian, Lead, Student, StudentStatus
+from .models import Enrollment, EnrollmentStatus, Guardian, Lead, Student, StudentStatus
 from .serializers import (
     ConvertLeadSerializer,
     GuardianSerializer,
@@ -109,12 +110,43 @@ class StudentDetailView(CrmMixin, generics.RetrieveUpdateAPIView):
 
     def perform_update(self, serializer):
         data = self.enforce_branch(dict(serializer.validated_data), current=serializer.instance)
+        data = self.reject_branch_change(data, serializer.instance)
         services.update_student(student=serializer.instance, user=self.request.user,
                                 data=data, request=self.request)
 
     def update(self, request, *args, **kwargs):
         super().update(request, *args, **kwargs)
         return Response(StudentSerializer(self.get_queryset().get(pk=kwargs["pk"])).data)
+
+
+def _check_student_transfer(student, to_branch):
+    """Faol guruhi boshqa filialda qolgan o'quvchini o'tkazib bo'lmaydi: avval guruhdan chiqariladi
+    (chiqish tarixi saqlanadi)."""
+    blocking = Enrollment.objects.filter(student=student, status=EnrollmentStatus.ACTIVE).exclude(
+        group__branch__isnull=True).exclude(group__branch_id=to_branch.pk)
+    if blocking.exists():
+        raise services.CrmConflict(
+            "has_active_enrollments",
+            "O'quvchi boshqa filial guruhlarida o'qiyapti. Avval ularni tark ettiring.")
+
+
+class StudentBranchTransferView(CrmMixin, APIView):
+    """O'quvchini boshqa filialga o'tkazish (faqat egasi/direktor; sabab, tarix va audit bilan)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.BRANCH_TRANSFER}
+
+    @extend_schema(request=BranchTransferInputSerializer, responses={201: BranchTransferSerializer})
+    def post(self, request, org_id, pk):
+        student = get_object_or_404(self.students(), pk=pk)
+        data = BranchTransferInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        transfer = transfers.transfer_branch(
+            kind=BranchTransfer.Kind.STUDENT, obj=student,
+            to_branch_id=data.validated_data["to_branch"], reason=data.validated_data["reason"],
+            actor_membership=self.membership, name=str(student), request=request,
+            check=_check_student_transfer)
+        return Response(BranchTransferSerializer(transfer).data, status=status.HTTP_201_CREATED)
 
 
 class StudentGuardianListView(CrmMixin, APIView):

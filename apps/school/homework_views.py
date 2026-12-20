@@ -60,13 +60,15 @@ class HomeworkMixin(SchoolMixin):
     """Uy vazifasi va imtihon view'lari uchun filial chegarasi (10-bosqich, 2-qadam, 3-qism)."""
 
     def homework(self):
-        return self.branch_scope(_homework(self.organization), "school_class__branch_id")
+        return self.teacher_scope(self.branch_scope(_homework(self.organization), "school_class__branch_id"),
+                                  "assignment__teacher_id")
 
     def exams(self):
-        return self.branch_scope(_exams(self.organization), "school_class__branch_id")
+        return self.teacher_scope(self.branch_scope(_exams(self.organization), "school_class__branch_id"),
+                                  "assignment__teacher_id")
 
     def students(self):
-        return self.branch_scope(SchoolStudent.objects.filter(organization=self.organization))
+        return self.teacher_students(self.branch_scope(SchoolStudent.objects.filter(organization=self.organization)))
 
 
 class HomeworkListCreateView(HomeworkMixin, generics.ListCreateAPIView):

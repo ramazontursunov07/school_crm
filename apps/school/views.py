@@ -2,6 +2,7 @@ from django.db.models import Count, Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -49,6 +50,34 @@ class SchoolMixin(OrganizationScopedMixin):
 
     def check_class_branch(self, school_class):
         self.check_branch_object(school_class.branch_id)
+
+    # --- O'qituvchi chegarasi (10-bosqich, 3-qadam) ------------------------------------------------
+    # O'qituvchi jurnal, baho, uy vazifasi, imtihon va o'quvchi hisobotlarini faqat o'zi dars beradigan
+    # (yoki sinf rahbari bo'lgan) sinflar bo'yicha ko'radi. Boshqasi `404`.
+
+    @property
+    def is_teacher(self):
+        """Ko'rish (GET) so'rovida o'qituvchi chegarasi qo'llanadi. Yozishda xizmat qatlami o'zi
+        `403 not_your_lesson` / `not_your_subject` qaytaradi (boshqa o'qituvchi obyektiga yozish taqiqi)."""
+        return self.membership.role == roles.Role.TEACHER and self.request.method in SAFE_METHODS
+
+    def teacher_scope(self, qs, path):
+        """O'qituvchi uchun queryset'ni o'z biriktirishlari bilan cheklaydi (`path` — o'qituvchi ustuni)."""
+        return qs.filter(**{path: self.request.user.pk}) if self.is_teacher else qs
+
+    def teacher_class_ids(self):
+        """O'qituvchi dars beradigan yoki rahbari bo'lgan sinflar; o'qituvchi bo'lmasa None."""
+        if not self.is_teacher:
+            return None
+        from django.db.models import Q
+
+        uid = self.request.user.pk
+        return set(SchoolClass.objects.filter(organization=self.organization).filter(
+            Q(assignments__teacher_id=uid) | Q(homeroom_teacher_id=uid)).values_list("pk", flat=True))
+
+    def teacher_students(self, qs):
+        ids = self.teacher_class_ids()
+        return qs if ids is None else qs.filter(enrollments__school_class_id__in=ids).distinct()
 
 
 # --- Sozlamalar ---------------------------------------------------------------------

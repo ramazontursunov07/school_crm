@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
@@ -70,20 +70,29 @@ class JournalMixin(SchoolMixin):
     """Jurnal view'lari uchun filial chegarasi (10-bosqich, 2-qadam, 2-qism)."""
 
     def lessons(self):
-        return self.branch_scope(_lessons(self.organization), "school_class__branch_id")
+        qs = self.branch_scope(_lessons(self.organization), "school_class__branch_id")
+        if self.is_teacher:
+            uid = self.request.user.pk
+            qs = qs.filter(Q(teacher_id=uid) | Q(assignment__teacher_id=uid))
+        return qs
 
     def grades(self):
-        return self.branch_scope(_grades(self.organization), "assignment__school_class__branch_id")
+        return self.teacher_scope(
+            self.branch_scope(_grades(self.organization), "assignment__school_class__branch_id"),
+            "assignment__teacher_id")
 
     def classes(self):
-        return self.branch_scope(SchoolClass.objects.filter(organization=self.organization))
+        qs = self.branch_scope(SchoolClass.objects.filter(organization=self.organization))
+        ids = self.teacher_class_ids()
+        return qs if ids is None else qs.filter(pk__in=ids)
 
     def assignments(self):
-        return self.branch_scope(TeachingAssignment.objects.filter(organization=self.organization),
-                                 "school_class__branch_id")
+        return self.teacher_scope(
+            self.branch_scope(TeachingAssignment.objects.filter(organization=self.organization),
+                              "school_class__branch_id"), "teacher_id")
 
     def students(self):
-        return self.branch_scope(SchoolStudent.objects.filter(organization=self.organization))
+        return self.teacher_students(self.branch_scope(SchoolStudent.objects.filter(organization=self.organization)))
 
 
 class LessonListCreateView(JournalMixin, generics.ListCreateAPIView):
@@ -172,9 +181,7 @@ class LessonAttendanceView(JournalMixin, APIView):
     permission_map = {"GET": roles.SCHOOL_VIEW, "PUT": roles.SCHOOL_JOURNAL}
 
     def _lesson(self, pk):
-        return get_object_or_404(self.branch_scope(
-            SchoolLesson.objects.filter(organization=self.organization), "school_class__branch_id")
-            .select_related("school_class"), pk=pk)
+        return get_object_or_404(self.lessons().select_related("school_class"), pk=pk)
 
     @staticmethod
     def _items(pairs):

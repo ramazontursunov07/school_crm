@@ -135,3 +135,66 @@ Jami testlar: 1186, hammasi o'tdi (sandboxda ishga tushirilgan); `makemigrations
 - O'qish haqi stavkalari (`fees`), o'quv dasturi va boshqa tashkilot sozlamalari filialga bog'lanmagan (ataylab; 2-qadam hisobotiga qarang).
 - Tashkilot a'zolari ro'yxati, takliflar va audit jurnali filial bo'yicha cheklanmagan (1-qadam hisobotidagi qoldiq).
 - 
+
+## 3-qadam: filiallar orasida o'tkazish (o'quvchi va xodim)
+
+### Muammo
+Filialni faqat oddiy `PATCH` bilan o'zgartirish mumkin edi: sabab, tarix va audit yo'q, faol guruh/sinfi boshqa filialda qolib ketishi mumkin edi.
+
+### Nima qilindi
+| Qism | Qanday |
+|---|---|
+| Huquq | yangi `branch.transfer`: faqat `owner` va `director` (admin, hisobchi, o'qituvchi, filialga biriktirilgan xodim — `403`) |
+| Model | `BranchTransfer` (`apps/organizations`, migratsiya `0002`): tur, obyekt ID va nomi (nusxa), qaysi filialdan/qaysi filialga, sabab, kim bajargan, vaqt. **Faqat qo'shiladi**: o'zgartirish/o'chirish `ValueError` (audit jurnali kabi) |
+| Servis | `apps/organizations/transfers.py::transfer_branch`: bitta tranzaksiya, maqsad filial va obyekt qatori qulflanadi, audit (`student.branch_transferred`, `school_student.branch_transferred`, `member.branch_transferred`) |
+| Endpointlar | `POST students/<id>/transfer-branch/`, `POST school/students/<id>/transfer-branch/`, `POST members/<id>/transfer-branch/`, `GET branch-transfers/` (`?kind=&target=&branch=`) |
+
+### Qoidalar
+- `to_branch` shu tashkilotning **faol** filiali bo'lishi shart (aks holda `400`); `reason` majburiy, ≤ 300 belgi (`400`).
+- Obyekt allaqachon shu filialda: `409 same_branch`.
+- O'quvchi: faol guruhi (maktabda faol sinfi) **boshqa** filialda bo'lsa `409 has_active_enrollments` / `409 has_active_class`; avval guruhdan chiqariladi (chiqish tarixi, davomat va to'lovlar saqlanadi). Filialsiz guruh/sinf to'sqinlik qilmaydi.
+- Xodim: o'zi bilan teng yoki yuqori rolli xodimni o'tkazib bo'lmaydi (`403 role_forbidden`); filialsiz xodimni filialga biriktirish mumkin. Boshqa tashkilot obyekti/filiali: `404`/`400`.
+
+### Testlar
+`tests/crm/test_branch_transfer.py` (11), `tests/organizations/test_branch_transfer.py` (7), `tests/school/test_branch_transfer.py` (4).
+**Sandboxda ishga tushirilmadi** (Django o'rnatilmagan, tarmoq yopiq): o'zingizda
+`python manage.py test tests.crm.test_branch_transfer tests.organizations.test_branch_transfer tests.school.test_branch_transfer`,
+so'ng `python manage.py makemigrations --check` (migratsiya qo'lda yozilgan: `No changes detected` chiqishi kerak), `spectacular --fail-on-warn` va butun to'plam.
+
+### Qolgan ishlar
+- Eski `PATCH` bilan filialni o'zgartirish (egasi/direktor uchun) hali ochiq: u o'tkazish tarixiga tushmaydi. Keyingi qadamda yopiladi (avval mavjud testlar tekshiriladi).
+- Tashkilot a'zolari ro'yxati, takliflar va audit jurnali hali filial bo'yicha cheklanmagan.
+- 
+## 4-qadam: rollar va huquqlar auditi (texnik topshiriq, 2-bosqich)
+
+### Audit natijasi
+| Tekshiruv | Natija |
+|---|---|
+| Barcha 317 marshrut-usul juftligi `permission_map` ruxsati bilan himoyalangan | ✔ (har rol uchun avtomatik sinaladi) |
+| `permission_map` da yo'q usul (masalan, ro'yxatga `PATCH`) hech kimga, egasiga ham ochiq emas | ✔ |
+| Rolni o'zgartirish: o'zini o'zgartira olmaydi, faqat o'zidan **past** rolni boshqaradi/beradi, qulflanadi (poyga holati yo'q), obuna tekshiriladi, filialga biriktirilgan xodim faqat o'z filialidagilarni boshqaradi | ✔ avvaldan bor edi |
+| Rol/filial/faollik o'zgarishi audit jurnaliga eski va yangi qiymat bilan yoziladi (`membership.updated`) | ✔ avvaldan bor edi |
+| Filiallar orasida o'tkazish faqat egasi va direktorda (`branch.transfer`) | ✔ (3-qadam) |
+| Yozish huquqlari o'qituvchida (baho, davomat, jurnal, uy vazifasi, imtihon) faqat o'z fani/darsi bilan cheklangan | ✔ avvaldan bor edi (`403 not_your_lesson`) |
+| **O'qituvchi maktab modulida boshqa o'qituvchilarning baholari, jurnali, uy vazifalari, imtihonlari va o'quvchi hisobotlarini O'QIY olardi** | ✘ **kamchilik topildi va tuzatildi** |
+
+### Tuzatish: o'qituvchining ko'rish chegarasi (maktab)
+`SchoolMixin` ga `is_teacher`, `teacher_scope`, `teacher_class_ids`, `teacher_students` qo'shildi. O'qituvchi (faqat **ko'rish** so'rovlarida) quyidagilarni faqat o'zi dars beradigan sinflar (yoki sinf rahbari bo'lsa o'sha sinf) bo'yicha ko'radi, boshqasi `404`:
+- baholar, darslar (o'zi yoki o'rinbosari bo'lgan), davomat belgilash ro'yxati, fan jurnali, sinf davomat xulosasi;
+- uy vazifalari va imtihonlar (ro'yxat, tafsilot, natijalar);
+- o'quvchi hisoboti va o'quvchining uy vazifalari (faqat o'z sinflaridagi o'quvchilar).
+Yozishda avvalgidek xizmat qatlami `403` qaytaradi (boshqa o'qituvchining obyektiga yozish taqiqi o'zgarmadi). Egasi, direktor, admin, hisobchi — o'zgarishsiz.
+Dars jadvali, sinflar ro'yxati va xodimlar katalogi o'qituvchiga hamon ochiq (jadval va tanlov uchun kerak).
+
+### Huquqlar jadvali
+`docs/rollar-huquqlar-jadvali.md` — rol × ruxsat jadvali; u koddan `python manage.py permission_matrix > docs/rollar-huquqlar-jadvali.md` buyrug'i bilan chiqariladi va **test uni kod bilan solishtiradi** (kod o'zgarib, hujjat eskirsa test yiqiladi).
+
+### Testlar
+- `tests/organizations/test_permission_matrix.py` (4): har bir marshrut × usul × rol uchun «ruxsat bo'lmasa aynan 403, bo'lsa 403 emas» (~1500 tekshiruv); ko'rsatilmagan usul rad etiladi; hujjat kod bilan mos; rol ierarxiyasi qoidalari (admin/hisobchi/o'qituvchi `branch.transfer`, `org.manage`, `billing.manage` ga ega emas va h.k.).
+- `tests/school/test_teacher_scope.py` (6): o'qituvchi faqat o'z ma'lumotini ko'radi, boshqasi `404`, o'z sinf jurnali va o'quvchilari ochiq, boshqasining obyektiga yozish `403`, sinf rahbari o'z sinfini ko'radi, admin/egasi hammasini ko'radi.
+
+### Qolgan ishlar
+- O'qituvchi uchun **o'quv markazi (`apps/crm`)** da guruh/dars/baho cheklovi avvaldan bor; maktabdagi kabi to'liq matritsa testi bilan qamrab olingan (umumiy sinov).
+- Tashkilot a'zolari ro'yxati (`members.view`) o'qituvchiga ham ochiq (hamkasblar ro'yxati). Telefon/email ko'rsatilishini cheklash alohida qaror talab qiladi.
+- Audit jurnalini ko'rish (`audit.view`) faqat egasi va direktorda; filial bo'yicha cheklanmagan.
+- 

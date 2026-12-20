@@ -309,6 +309,13 @@ def update_membership(*, target, actor_membership, changes, request=None):
         raise PermissionDenied("O'zingizning huquqlaringizni o'zgartira olmaysiz.")
     if not roles.can_assign(actor.role, target.role):
         raise PermissionDenied("Bu xodimni boshqarishga ruxsat yo'q.")
+    from .permissions import forced_branch_id
+
+    actor_branch = forced_branch_id(actor)
+    if actor_branch and target.branch_id != actor_branch:
+        raise PermissionDenied(
+            "Siz faqat o'z filialingiz xodimlari bilan ishlay olasiz.", code="branch_forbidden"
+        )
 
     if changes.get("is_active") is True and not target.is_active:
         billing.ensure_within_limit(
@@ -326,6 +333,15 @@ def update_membership(*, target, actor_membership, changes, request=None):
         raise PermissionDenied("Bu rolni berishga ruxsat yo'q.")
 
     new_branch = changes.get("branch", target.branch)
+    if "branch" in changes:
+        new_branch_id = new_branch.pk if new_branch is not None else None
+        if new_branch_id != target.branch_id and not roles.has_permission(
+            actor.role, roles.BRANCH_TRANSFER
+        ):
+            raise PermissionDenied(
+                "Xodimni filialga biriktirish yoki ko'chirish faqat egasi va direktorga ruxsat etiladi.",
+                code="branch_forbidden",
+            )
     if "branch" in changes and new_branch is not None:
         # Filial tekshiruvdan keyin faolsizlantirilgan yoki boshqa tashkilotniki
         # bo'lishi mumkin: saqlashdan oldin yana tekshiramiz.

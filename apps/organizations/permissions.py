@@ -142,10 +142,23 @@ class OrganizationScopedMixin:
             raise PermissionDenied("Siz faqat o'z filialingiz bilan ishlay olasiz.", code="branch_forbidden")
         return data
 
+    def reject_branch_change(self, data, current):
+        """Mavjud yozuvning filialini oddiy `PATCH` bilan o'zgartirib bo'lmaydi: faqat
+        `transfer-branch` amali orqali (sabab, tarix va audit bilan)."""
+        if "branch" in data:
+            new_id = data["branch"].pk if data["branch"] is not None else None
+            if new_id != current.branch_id:
+                from rest_framework.exceptions import ValidationError
+
+                raise ValidationError(
+                    {"branch": ["Filialni o'zgartirish uchun transfer-branch amalidan foydalaning."]},
+                    code="use_transfer",
+                )
+        return data
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         if hasattr(self.request, "organization"):
             context["organization"] = self.request.organization
             context["membership"] = self.request.membership
         return context
-    

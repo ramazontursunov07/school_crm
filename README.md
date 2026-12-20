@@ -125,6 +125,10 @@ URL dagi `org_id` orqali ajratiladi: `/api/v1/organizations/<org_id>/...`
 | `/organizations/<org_id>/invitations/<id>/` | DELETE | Taklifni bekor qilish |
 | `/invitations/accept/` | POST | Taklifni qabul qilish (`{"token": "..."}`) |
 | `/organizations/<org_id>/audit-logs/` | GET | Harakatlar tarixi (`?action=` bilan saralash) |
+| `/organizations/<org_id>/members/<id>/transfer-branch/` | POST | Xodimni boshqa filialga o'tkazish (`to_branch`, `reason`) |
+| `/organizations/<org_id>/students/<id>/transfer-branch/` | POST | O'quv markazi o'quvchisini o'tkazish |
+| `/organizations/<org_id>/school/students/<id>/transfer-branch/` | POST | Maktab o'quvchisini o'tkazish |
+| `/organizations/<org_id>/branch-transfers/` | GET | O'tkazishlar tarixi (`?kind=`, `?target=`, `?branch=`) |
 
 Qoidalar:
 
@@ -140,6 +144,9 @@ Qoidalar:
 - Xodim o'zi bilan teng yoki yuqori rolli xodimni boshqara olmaydi va shunday
   rol bera olmaydi. Faqat `owner` hammani boshqaradi. O'z huquqini o'zgartirib
   bo'lmaydi. Faol `owner` kamida bitta qoladi.
+- Filiallar orasida o'tkazish (`branch.transfer`) faqat `owner` va `director`da: sabab majburiy, tarix
+  (`BranchTransfer`, faqat qo'shiladi) va audit yoziladi. Faol guruhi/sinfi boshqa filialda qolgan
+  o'quvchi o'tkazilmaydi (`409`): avval guruh/sinfdan chiqariladi (tarix saqlanadi).
 - Ruxsatlar kodda: `apps/organizations/roles.py`.
 
 | Rol | Ko'rish | Filial | Xodim taklif/boshqarish | Tashkilot sozlamasi | Harakatlar tarixi |

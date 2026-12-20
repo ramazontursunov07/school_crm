@@ -113,6 +113,74 @@ class Membership(models.Model):
             raise ValidationError({"branch": "Filial boshqa tashkilotga tegishli."})
 
 
+class BranchTransferQuerySet(models.QuerySet):
+    """Ommaviy o'zgartirish/o'chirish yo'llarini ham yopadi (audit jurnali kabi)."""
+
+    def update(self, **kwargs):
+        raise ValueError("Filial o'tkazish tarixini o'zgartirib bo'lmaydi.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValueError("Filial o'tkazish tarixini o'zgartirib bo'lmaydi.")
+
+    def delete(self):
+        raise ValueError("Filial o'tkazish tarixini o'chirib bo'lmaydi.")
+
+
+class BranchTransfer(models.Model):
+    """O'quvchi yoki xodimning filiallar orasida o'tkazilishi. Yozuv faqat qo'shiladi.
+
+    `target_id` va `target_name` ataylab oddiy maydon (FK emas): o'tkazilgan obyekt
+    keyin arxivga tushsa yoki nomi o'zgarsa ham tarix o'zgarmaydi.
+    """
+
+    class Kind(models.TextChoices):
+        STUDENT = "student", "O'quv markazi o'quvchisi"
+        SCHOOL_STUDENT = "school_student", "Maktab o'quvchisi"
+        MEMBER = "member", "Xodim"
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="branch_transfers"
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    target_id = models.PositiveBigIntegerField()
+    target_name = models.CharField(max_length=300, blank=True)
+    from_branch = models.ForeignKey(
+        Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    to_branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField("sabab", max_length=300)
+    performed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = BranchTransferQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["organization", "kind", "target_id"],
+                name="branch_transfer_target_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.kind}#{self.target_id}: {self.from_branch_id} -> {self.to_branch_id}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Filial o'tkazish tarixini o'zgartirib bo'lmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Filial o'tkazish tarixini o'chirib bo'lmaydi.")
+
+
 def hash_token(raw_token):
     return hashlib.sha256(raw_token.encode()).hexdigest()
 

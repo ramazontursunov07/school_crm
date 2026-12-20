@@ -1,8 +1,9 @@
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Subquery
-from drf_spectacular.utils import extend_schema
+from django.db.models import OuterRef, Q, Subquery
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, mixins, status, viewsets
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -10,12 +11,14 @@ from rest_framework.views import APIView
 from apps.audit.services import log_action
 from apps.billing import services as billing
 
-from . import roles, services
-from .models import Branch, Invitation, Membership, Organization
+from . import roles, services, transfers
+from .models import Branch, BranchTransfer, Invitation, Membership, Organization
 from .permissions import OrganizationScopedMixin
 from .serializers import (
     AcceptInvitationSerializer,
     BranchSerializer,
+    BranchTransferInputSerializer,
+    BranchTransferSerializer,
     InvitationCreateSerializer,
     InvitationSerializer,
     MemberSerializer,
@@ -119,6 +122,10 @@ class BranchViewSet(
         )
 
     def perform_create(self, serializer):
+        if self.forced_branch_id:
+            raise PermissionDenied(
+                "Filial ochish faqat filialga biriktirilmagan xodimga ruxsat etiladi.", code="branch_forbidden"
+            )
         try:
             with transaction.atomic():
                 if serializer.validated_data.get("is_active", True):
@@ -136,6 +143,8 @@ class BranchViewSet(
         )
 
     def perform_update(self, serializer):
+        if self.forced_branch_id and serializer.instance.pk != self.forced_branch_id:
+            raise PermissionDenied("Siz faqat o'z filialingizni o'zgartira olasiz.", code="branch_forbidden")
         changes = _changes(serializer.instance, serializer.validated_data)
         try:
             with transaction.atomic():
@@ -174,9 +183,11 @@ class MemberViewSet(
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Membership.objects.none()
-        return Membership.objects.filter(organization=self.organization).select_related(
+        qs = Membership.objects.filter(organization=self.organization).select_related(
             "user", "branch"
         )
+        # Filialga biriktirilgan xodim faqat o'z filiali xodimlarini ko'radi.
+        return self.branch_scope(qs)
 
     @extend_schema(request=MemberUpdateSerializer, responses=MemberSerializer)
     def partial_update(self, request, *args, **kwargs):
@@ -216,7 +227,7 @@ class InvitationViewSet(
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Invitation.objects.none()
-        return Invitation.objects.filter(organization=self.organization)
+        return self.branch_scope(Invitation.objects.filter(organization=self.organization))
 
     @extend_schema(request=InvitationCreateSerializer, responses=InvitationSerializer)
     def create(self, request, *args, **kwargs):
@@ -224,7 +235,9 @@ class InvitationViewSet(
             data=request.data, context=self.get_serializer_context()
         )
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
+        # Filialga biriktirilgan xodim faqat o'z filialiga taklif qila oladi
+        # (filial ko'rsatilmasa o'z filiali qo'yiladi, butun tashkilotga emas).
+        data = self.enforce_branch(dict(serializer.validated_data))
         invitation, raw_token = services.create_invitation(
             organization=self.organization,
             inviter_membership=self.membership,
@@ -263,3 +276,55 @@ class AcceptInvitationView(APIView):
         organization = membership.organization
         organization.my_role = membership.role
         return Response(OrganizationSerializer(organization).data)
+
+
+class MemberBranchTransferView(OrganizationScopedMixin, APIView):
+    """Xodimni boshqa filialga o'tkazish (sabab va tarix bilan)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.BRANCH_TRANSFER}
+
+    @extend_schema(request=BranchTransferInputSerializer, responses={201: BranchTransferSerializer})
+    def post(self, request, org_id, pk):
+        member = get_object_or_404(Membership.objects.filter(organization=self.organization), pk=pk)
+        data = BranchTransferInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        transfer = transfers.transfer_branch(
+            kind=BranchTransfer.Kind.MEMBER,
+            obj=member,
+            to_branch_id=data.validated_data["to_branch"],
+            reason=data.validated_data["reason"],
+            actor_membership=self.membership,
+            name=str(member.user),
+            request=request,
+            check=transfers.check_member_transfer(self.membership),
+        )
+        return Response(BranchTransferSerializer(transfer).data, status=status.HTTP_201_CREATED)
+
+
+class BranchTransferListView(OrganizationScopedMixin, generics.ListAPIView):
+    """Filial o'tkazishlar tarixi: `?kind=`, `?target=<id>`, `?branch=<id>` (kirish yoki chiqish filiali)."""
+
+    serializer_class = BranchTransferSerializer
+    permission_map = {"GET": roles.BRANCH_TRANSFER}
+
+    @extend_schema(parameters=[
+        OpenApiParameter("kind", str), OpenApiParameter("target", int), OpenApiParameter("branch", int)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return BranchTransfer.objects.none()
+        qs = BranchTransfer.objects.filter(organization=self.organization).select_related(
+            "from_branch", "to_branch"
+        )
+        p = self.request.query_params
+        if p.get("kind") in BranchTransfer.Kind.values:
+            qs = qs.filter(kind=p["kind"])
+        if p.get("target", "").isdigit():
+            qs = qs.filter(target_id=int(p["target"]))
+        if p.get("branch", "").isdigit():
+            b = int(p["branch"])
+            qs = qs.filter(Q(from_branch_id=b) | Q(to_branch_id=b))
+        return qs

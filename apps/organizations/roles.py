@@ -28,6 +28,7 @@ ORG_VIEW = "org.view"
 ORG_MANAGE = "org.manage"
 BRANCH_VIEW = "branch.view"
 BRANCH_MANAGE = "branch.manage"
+BRANCH_TRANSFER = "branch.transfer"
 MEMBERS_VIEW = "members.view"
 MEMBERS_INVITE = "members.invite"
 MEMBERS_MANAGE = "members.manage"
@@ -80,6 +81,7 @@ _ALL = frozenset(
         ORG_MANAGE,
         BRANCH_VIEW,
         BRANCH_MANAGE,
+        BRANCH_TRANSFER,
         MEMBERS_VIEW,
         MEMBERS_INVITE,
         MEMBERS_MANAGE,

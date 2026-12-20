@@ -3,7 +3,9 @@ from django.urls import path
 from .views import (
     AcceptInvitationView,
     BranchViewSet,
+    BranchTransferListView,
     InvitationViewSet,
+    MemberBranchTransferView,
     MemberViewSet,
     OrganizationDetailView,
     OrganizationListCreateView,
@@ -34,6 +36,16 @@ urlpatterns = [
         "organizations/<int:org_id>/members/<int:pk>/",
         member_detail,
         name="member-detail",
+    ),
+    path(
+        "organizations/<int:org_id>/members/<int:pk>/transfer-branch/",
+        MemberBranchTransferView.as_view(),
+        name="member-transfer-branch",
+    ),
+    path(
+        "organizations/<int:org_id>/branch-transfers/",
+        BranchTransferListView.as_view(),
+        name="branch-transfer-list",
     ),
     path(
         "organizations/<int:org_id>/invitations/",

@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from apps.audit.models import AuditLog
 
-from .models import Branch, Invitation, Membership, Organization
+from .models import Branch, BranchTransfer, Invitation, Membership, Organization
 from .roles import Role, can_assign
 
 User = get_user_model()
@@ -166,4 +166,24 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
-        
+
+
+class BranchTransferInputSerializer(serializers.Serializer):
+    to_branch = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=300, trim_whitespace=True)
+
+
+class BranchTransferSerializer(serializers.ModelSerializer):
+    from_branch_name = serializers.CharField(source="from_branch.name", read_only=True, default=None)
+    to_branch_name = serializers.CharField(source="to_branch.name", read_only=True)
+    # Oddiy matn: boshqa ilovalardagi `kind` maydonlari bilan OpenAPI enum nomi to'qnashmasin.
+    kind = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = BranchTransfer
+        fields = [
+            "id", "kind", "target_id", "target_name",
+            "from_branch", "from_branch_name", "to_branch", "to_branch_name",
+            "reason", "performed_by", "created_at",
+        ]
+        read_only_fields = fields

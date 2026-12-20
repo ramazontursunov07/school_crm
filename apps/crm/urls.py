@@ -12,6 +12,7 @@ O = "organizations/<int:org_id>/"
 urlpatterns = [
     path(O + "students/", v.StudentListCreateView.as_view(), name="student-list"),
     path(O + "students/<int:pk>/", v.StudentDetailView.as_view(), name="student-detail"),
+    path(O + "students/<int:pk>/transfer-branch/", v.StudentBranchTransferView.as_view(), name="student-transfer-branch"),
     path(O + "students/<int:pk>/guardians/", v.StudentGuardianListView.as_view(), name="student-guardian-link"),
     path(O + "students/<int:pk>/guardians/<int:guardian_id>/", v.StudentGuardianDetailView.as_view(), name="student-guardian-unlink"),
     path(O + "guardians/", v.GuardianListCreateView.as_view(), name="guardian-list"),
