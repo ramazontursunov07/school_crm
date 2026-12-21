@@ -242,6 +242,10 @@ class Enrollment(models.Model):
     left_reason = models.CharField(max_length=300, blank=True)
     # Chegirma: bo'sh bo'lsa, guruh narxi. 5-qadamda to'lov hisobi shundan olinadi.
     price_monthly = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    # Guruhdan guruhga o'tkazish tarixi: yangi qabul qaysi eski qabuldan kelganini ko'rsatadi.
+    transferred_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="transfers_out"
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -373,6 +377,31 @@ class Attendance(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["lesson", "student"], name="one_attendance_per_lesson_student"),
         ]
+
+
+class AttendanceChange(models.Model):
+    """Davomat o'zgarishlari tarixi: har belgilash va har o'zgartirish alohida qator (faqat qo'shiladi)."""
+
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name="attendance_changes")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="+")
+    old_status = models.CharField(max_length=10, choices=AttendanceStatus.choices, blank=True)
+    new_status = models.CharField(max_length=10, choices=AttendanceStatus.choices)
+    old_note = models.CharField(max_length=300, blank=True)
+    new_note = models.CharField(max_length=300, blank=True)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+        indexes = [models.Index(fields=["lesson", "student"], name="attchange_lesson_student")]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Davomat tarixi o'zgartirilmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Davomat tarixi o'chirilmaydi.")
 
 
 # --- Baholar, testlar, uy vazifalari, materiallar (6-bosqich, 4-qadam) ---------

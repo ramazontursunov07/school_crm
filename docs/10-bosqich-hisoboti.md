@@ -197,4 +197,38 @@ Dars jadvali, sinflar ro'yxati va xodimlar katalogi o'qituvchiga hamon ochiq (ja
 - O'qituvchi uchun **o'quv markazi (`apps/crm`)** da guruh/dars/baho cheklovi avvaldan bor; maktabdagi kabi to'liq matritsa testi bilan qamrab olingan (umumiy sinov).
 - Tashkilot a'zolari ro'yxati (`members.view`) o'qituvchiga ham ochiq (hamkasblar ro'yxati). Telefon/email ko'rsatilishini cheklash alohida qaror talab qiladi.
 - Audit jurnalini ko'rish (`audit.view`) faqat egasi va direktorda; filial bo'yicha cheklanmagan.
-- 
+
+## 5-qadam: o'quv markazi CRM auditi (texnik topshiriq, 3-bosqich)
+
+### Audit natijasi
+| Talab | Holat |
+|---|---|
+| O'quvchilar, guruhlar, kurslar filial bilan bog'liq | ✔ (1-qadam; kurslar atayin tashkilot darajasida) |
+| Ota-ona–o'quvchi bog'lanishi: bir ota-ona ko'p o'quvchiga, takror bog'lanmaydi, bitta asosiy shaxs, telefon tashkilotda noyob | ✔ (DB cheklovlari + servis) |
+| O'qituvchini istalgan ruxsat etilgan filial guruhiga biriktirish (faqat tashkilotning faol xodimi bo'lishi shart) | ✔ |
+| Jadval to'qnashuvi: bitta xona, guruh va **o'qituvchi** bir vaqtda ikki joyda bo'la olmaydi (haftalik jadval va konkret darslar, tashkilot qatori qulflanadi); o'qituvchi almashganda ham tekshiriladi | ✔ (filiallar bo'yicha ham: boshqa filialdagi dars ham to'qnashuv hisoblanadi) |
+| Guruhdan chiqqanda davomat va to'lovlar yo'qolmaydi (qabul qatori o'chmaydi, `left_at`; davomat ro'yxati dars sanasi bo'yicha) | ✔ (endi test bilan tasdiqlangan) |
+| **Guruhdan guruhga o'tkazish amali va tarixi** | ✘ yo'q edi → **qo'shildi** |
+| **Davomat o'zgarishi tarixi** (qayta belgilashda eski qiymat yo'qolardi, auditda faqat soni) | ✘ yo'q edi → **qo'shildi** |
+
+### 1) Guruhdan guruhga o'tkazish
+`POST groups/<id>/enrollments/<enrollment_id>/transfer/` — `{to_group, reason?, joined_at?, price_monthly?}` (ruxsat: `group.manage`).
+- Bitta tranzaksiyada: eski qabul yopiladi (`left`, sabab: berilgan yoki «Boshqa guruhga o'tkazildi: …»), yangi qabul ochiladi va `Enrollment.transferred_from` bilan eskisiga bog'lanadi. Xato bo'lsa hammasi bekor (eski qabul yopilmaydi).
+- Chegirma (`price_monthly`) avtomatik ko'chadi; boshqa narx yoki `null` (guruh narxi) berish mumkin.
+- Qoidalar: bir xil guruh `400`; eski qabul yopiq, o'quvchi maqsad guruhda allaqachon bor, guruh to'la/tugagan `409`; filialga biriktirilgan xodim faqat o'z filiali guruhlari orasida (boshqasi `404`); o'qituvchi va hisobchi `403`.
+- Davomat va to'lovlar eski guruhda qoladi; o'tgan darslar ro'yxatida o'quvchi saqlanadi. Tarix: `students/<id>/enrollments/` (yangi `transferred_from` maydoni). Audit: `enrollment.transferred`.
+- Model: `Enrollment.transferred_from` (migratsiya `0007`).
+
+### 2) Davomat o'zgarishlari tarixi
+Yangi `AttendanceChange` modeli (faqat qo'shiladi, o'zgartirish/o'chirish `ValueError`): har yangi belgi va har o'zgarish uchun eski/yangi holat va izoh, kim va qachon. O'zgarmagan qayta yuborish tarixga yozilmaydi. Audit `attendance.marked` metadata'siga `changed` soni qo'shildi.
+`GET lessons/<id>/attendance/history/?student=` (ruxsat `attendance.view`; o'qituvchi faqat o'z guruhi, filial xodimi faqat o'z filiali, aks holda `404`).
+Eski (migratsiyadan oldingi) belgilar uchun tarix yo'q: tarix migratsiyadan boshlanadi.
+
+### Testlar
+`tests/crm/test_transfer_history.py` (14): o'tkazish tarixi va narx, davomat/to'lov saqlanishi, guruhdan chiqish, xatoda qaytarilish, rollar va begona tashkilot, filial chegarasi; davomat tarixi (faqat o'zgarishlar yoziladi, append-only, kirish qoidalari, filial); o'qituvchi to'qnashuvi (filiallar bo'yicha ham).
+
+### Qolgan ishlar
+- To'qnashuv xabari boshqa filial guruhining nomini ko'rsatishi mumkin (filial xodimiga). Xabarni yashirish alohida qaror.
+- Maktab modulida (`apps/school`) o'tkazish tarixi sinf qabuli (`ClassEnrollment`) orqali avvaldan bor; davomat tarixi maktabda hali yo'q.
+- Davomatni o'zgartirishni qayta ochish (o'qituvchi uchun 3 kunlik oyna) o'zgarmadi.
+-

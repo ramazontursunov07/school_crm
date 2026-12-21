@@ -17,6 +17,7 @@ from apps.organizations.models import Organization
 
 from .models import (
     Attendance,
+    AttendanceChange,
     AttendanceStatus,
     Group,
     GroupStatus,
@@ -329,16 +330,27 @@ def mark_attendance(*, lesson, records, user, is_teacher, request=None):
     unknown = [i for i in ids if i not in allowed]
     if unknown:
         raise ValidationError({"records": [f"Bu o'quvchilar shu darsda o'qimagan: {sorted(unknown)}."]})
+    existing = {a.student_id: a for a in Attendance.objects.filter(lesson=lesson, student_id__in=ids)}
+    changed = 0
     for r in records:
+        old = existing.get(r["student"])
+        note = r.get("note", "")
+        if old is None or old.status != r["status"] or old.note != note:
+            # Tarix: kim, qachon, nimadan nimaga o'zgartirgan (yangi belgi ham yoziladi).
+            AttendanceChange.objects.create(
+                lesson=lesson, student_id=r["student"], changed_by=user,
+                old_status=old.status if old else "", new_status=r["status"],
+                old_note=old.note if old else "", new_note=note)
+            changed += 1
         Attendance.objects.update_or_create(
             lesson=lesson, student_id=r["student"],
-            defaults={"status": r["status"], "note": r.get("note", ""), "marked_by": user},
+            defaults={"status": r["status"], "note": note, "marked_by": user},
         )
     if records and lesson.status == LessonStatus.SCHEDULED:
         lesson.status = LessonStatus.HELD
         lesson.save(update_fields=["status", "updated_at"])
     log_action(action="attendance.marked", organization=lesson.group.organization, actor=user,
-               target=lesson, metadata={"count": len(records)}, request=request)
+               target=lesson, metadata={"count": len(records), "changed": changed}, request=request)
     return lesson
 
 

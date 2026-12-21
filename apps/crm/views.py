@@ -310,6 +310,7 @@ from .serializers import (  # noqa: E402
     EnrollmentSerializer,
     GroupSerializer,
     LeaveInputSerializer,
+    TransferInputSerializer,
 )
 
 
@@ -453,6 +454,27 @@ class EnrollmentLeaveView(_GroupScopeMixin, APIView):
                                           reason=data.validated_data["reason"], request=request)
         enrollment = Enrollment.objects.select_related("student", "group__course").get(pk=enrollment.pk)
         return Response(EnrollmentSerializer(enrollment).data)
+
+
+class EnrollmentTransferView(_GroupScopeMixin, APIView):
+    """O'quvchini guruhdan guruhga o'tkazish (tarix `transferred_from` bilan saqlanadi)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.GROUP_MANAGE}
+
+    @extend_schema(request=TransferInputSerializer, responses={201: EnrollmentSerializer})
+    def post(self, request, org_id, pk, enrollment_id):
+        group = get_object_or_404(self.groups(), pk=pk)
+        enrollment = get_object_or_404(Enrollment.objects.select_related("student"), pk=enrollment_id, group=group)
+        data = TransferInputSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        d = data.validated_data
+        to_group = get_object_or_404(self.groups(), pk=d["to_group"])
+        kwargs = {"price_monthly": d["price_monthly"]} if "price_monthly" in d else {}
+        new = services.transfer_student(enrollment=enrollment, to_group=to_group, user=request.user,
+                                        reason=d["reason"], joined_at=d.get("joined_at"), request=request, **kwargs)
+        new = Enrollment.objects.select_related("student", "group__course").get(pk=new.pk)
+        return Response(EnrollmentSerializer(new).data, status=status.HTTP_201_CREATED)
 
 
 class StudentEnrollmentListView(CrmMixin, APIView):

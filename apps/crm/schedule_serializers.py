@@ -88,6 +88,23 @@ class RosterItemSerializer(serializers.Serializer):
     note = serializers.CharField(allow_blank=True)
 
 
+class AttendanceChangeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    student = serializers.IntegerField(source="student_id")
+    student_name = serializers.CharField(source="student.__str__")
+    old_status = serializers.CharField(allow_blank=True)
+    new_status = serializers.CharField()
+    old_note = serializers.CharField(allow_blank=True)
+    new_note = serializers.CharField(allow_blank=True)
+    changed_by = serializers.IntegerField(source="changed_by_id", allow_null=True)
+    changed_by_name = serializers.SerializerMethodField()
+    changed_at = serializers.DateTimeField()
+
+    def get_changed_by_name(self, obj) -> str | None:
+        u = obj.changed_by
+        return (u.get_full_name() or u.get_username()) if u else None
+
+
 class SummarySerializer(serializers.Serializer):
     present = serializers.IntegerField()
     absent = serializers.IntegerField()
@@ -111,4 +128,3 @@ class GroupSummaryResponseSerializer(serializers.Serializer):
 class StudentSummaryResponseSerializer(serializers.Serializer):
     period = serializers.DictField(child=serializers.CharField())
     totals = SummarySerializer()
-    

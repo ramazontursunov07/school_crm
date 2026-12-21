@@ -182,12 +182,20 @@ class EnrollmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Enrollment
         fields = ["id", "group", "group_name", "student", "student_name", "student_phone", "status",
-                  "joined_at", "left_at", "left_reason", "price_monthly", "effective_price"]
+                  "joined_at", "left_at", "left_reason", "price_monthly", "effective_price", "transferred_from"]
         read_only_fields = fields
 
 
 class EnrollInputSerializer(serializers.Serializer):
     student = serializers.IntegerField()
+    joined_at = serializers.DateField(required=False)
+    price_monthly = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
+                                             allow_null=True, min_value=0)
+
+
+class TransferInputSerializer(serializers.Serializer):
+    to_group = serializers.IntegerField()
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     joined_at = serializers.DateField(required=False)
     price_monthly = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
                                              allow_null=True, min_value=0)

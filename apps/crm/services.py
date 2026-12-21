@@ -19,6 +19,7 @@ from .models import (
     StudentStatus,
 )
 
+_KEEP = object()  # price_monthly berilmasa eski narx saqlanadi (None — «guruh narxi»)
 PHONE_RE = re.compile(r"^\+?\d{7,15}$")
 
 
@@ -440,6 +441,37 @@ def enroll_student(*, group, student, user, joined_at=None, price_monthly=None, 
     log_action(action="enrollment.created", organization=group.organization, actor=user,
                target=enrollment, metadata={"group": group.pk, "student": student.pk}, request=request)
     return enrollment
+
+
+@transaction.atomic
+def transfer_student(*, enrollment, to_group, user, reason="", joined_at=None, price_monthly=_KEEP, request=None):
+    """O'quvchini guruhdan guruhga o'tkazadi: eski qabul yopiladi (davomat va to'lovlar eski guruhda qoladi),
+    yangi qabul `transferred_from` bilan eskisiga bog'lanadi. Hammasi bitta tranzaksiyada."""
+    if enrollment.group_id == to_group.pk:
+        raise ValidationError({"to_group": ["O'quvchi allaqachon shu guruhda."]})
+    # Qulf tartibi: guruhlar id bo'yicha (ikki tomonlama o'tkazishda tiqilib qolmaslik uchun).
+    groups = {g.pk: g for g in Group.objects.select_for_update().filter(
+        pk__in=[enrollment.group_id, to_group.pk]).order_by("pk")}
+    old = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
+    if old.status != EnrollmentStatus.ACTIVE:
+        raise CrmConflict("not_active", "Bu qabul allaqachon yopilgan.")
+    target = groups[to_group.pk]
+    if target.organization_id != groups[old.group_id].organization_id:
+        raise ValidationError({"to_group": ["Guruh topilmadi."]})
+    today = timezone.localdate()
+    price = old.price_monthly if price_monthly is _KEEP else price_monthly
+    old.status = EnrollmentStatus.LEFT
+    old.left_at = joined_at or today
+    old.left_reason = (reason or f"Boshqa guruhga o'tkazildi: {target.name}")[:300]
+    old.save(update_fields=["status", "left_at", "left_reason"])
+    new = enroll_student(group=target, student=old.student, user=user, joined_at=joined_at or today,
+                         price_monthly=price, request=request)
+    new.transferred_from = old
+    new.save(update_fields=["transferred_from"])
+    log_action(action="enrollment.transferred", organization=target.organization, actor=user, target=new,
+               metadata={"student": old.student_id, "from_group": old.group_id, "to_group": target.pk,
+                         "reason": reason}, request=request)
+    return new
 
 
 @transaction.atomic

@@ -11,8 +11,9 @@ from rest_framework.views import APIView
 from apps.organizations import roles
 
 from . import schedule
-from .models import Attendance, Group, Lesson, LessonStatus, Room, ScheduleSlot, Student
+from .models import Attendance, AttendanceChange, Group, Lesson, LessonStatus, Room, ScheduleSlot, Student
 from .schedule_serializers import (
+    AttendanceChangeSerializer,
     AttendanceInputSerializer,
     CancelSerializer,
     GenerateSerializer,
@@ -268,6 +269,22 @@ class LessonAttendanceView(_ScopeMixin, APIView):
             lesson=lesson, records=data.validated_data["records"], user=request.user,
             is_teacher=self.is_teacher, request=request)
         return Response(self._roster(lesson))
+
+
+class LessonAttendanceHistoryView(_ScopeMixin, APIView):
+    """Davomat o'zgarishlari tarixi (kim, qachon, nimadan nimaga)."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.ATTENDANCE_VIEW}
+
+    @extend_schema(parameters=[OpenApiParameter("student", int)], responses=AttendanceChangeSerializer(many=True))
+    def get(self, request, org_id, pk):
+        lesson = get_object_or_404(self.lessons(), pk=pk)
+        qs = AttendanceChange.objects.filter(lesson=lesson).select_related("student", "changed_by")
+        sid = request.query_params.get("student", "")
+        if sid.isdigit():
+            qs = qs.filter(student_id=int(sid))
+        return Response(AttendanceChangeSerializer(qs, many=True).data)
 
 
 class GroupAttendanceSummaryView(_ScopeMixin, APIView):
