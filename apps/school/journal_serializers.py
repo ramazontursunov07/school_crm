@@ -89,6 +89,23 @@ class SchoolAttendanceMarkSerializer(serializers.Serializer):
         return attrs
 
 
+class SchoolAttendanceChangeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    student = serializers.IntegerField(source="student_id")
+    student_name = serializers.CharField(source="student.full_name")
+    old_status = serializers.CharField(allow_blank=True)
+    new_status = serializers.CharField()
+    old_note = serializers.CharField(allow_blank=True)
+    new_note = serializers.CharField(allow_blank=True)
+    changed_by = serializers.IntegerField(source="changed_by_id", allow_null=True)
+    changed_by_name = serializers.SerializerMethodField()
+    changed_at = serializers.DateTimeField()
+
+    def get_changed_by_name(self, obj) -> str | None:
+        u = obj.changed_by
+        return (u.get_full_name() or u.get_username()) if u else None
+
+
 class SchoolRosterItemSerializer(serializers.Serializer):
     student = serializers.IntegerField()
     student_name = serializers.CharField()
@@ -193,4 +210,3 @@ class StudentReportSerializer(serializers.Serializer):
     class_name = serializers.CharField(allow_null=True)
     subjects = ReportSubjectSerializer(many=True)
     attendance = ReportAttendanceSerializer()
-    

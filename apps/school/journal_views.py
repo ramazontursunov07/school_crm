@@ -12,6 +12,7 @@ from apps.organizations import roles
 
 from . import journal as svc
 from .journal_serializers import (
+    SchoolAttendanceChangeSerializer,
     SchoolAttendanceMarkSerializer,
     AttendanceSummarySerializer,
     CreatedCountSerializer,
@@ -28,6 +29,7 @@ from .journal_serializers import (
 )
 from .models import (
     AcademicYear,
+    SchoolAttendanceChange,
     SchoolClass,
     SchoolGrade,
     SchoolLesson,
@@ -205,6 +207,23 @@ class LessonAttendanceView(JournalMixin, APIView):
                                     records=d.get("records", []), default_status=d.get("default_status"),
                                     request=request)
         return Response(SchoolRosterItemSerializer(self._items(pairs), many=True).data)
+
+
+class LessonAttendanceHistoryView(JournalMixin, APIView):
+    """Davomat o'zgarishlari tarixi (kim, qachon, nimadan nimaga)."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.SCHOOL_VIEW}
+
+    @extend_schema(parameters=[OpenApiParameter("student", int)],
+                   responses=SchoolAttendanceChangeSerializer(many=True))
+    def get(self, request, org_id, pk):
+        lesson = get_object_or_404(self.lessons(), pk=pk)
+        qs = SchoolAttendanceChange.objects.filter(lesson=lesson).select_related("student", "changed_by")
+        sid = request.query_params.get("student", "")
+        if sid.isdigit():
+            qs = qs.filter(student_id=int(sid))
+        return Response(SchoolAttendanceChangeSerializer(qs, many=True).data)
 
 
 class AttendanceSummaryView(JournalMixin, APIView):

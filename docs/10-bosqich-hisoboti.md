@@ -231,4 +231,17 @@ Eski (migratsiyadan oldingi) belgilar uchun tarix yo'q: tarix migratsiyadan bosh
 - To'qnashuv xabari boshqa filial guruhining nomini ko'rsatishi mumkin (filial xodimiga). Xabarni yashirish alohida qaror.
 - Maktab modulida (`apps/school`) o'tkazish tarixi sinf qabuli (`ClassEnrollment`) orqali avvaldan bor; davomat tarixi maktabda hali yo'q.
 - Davomatni o'zgartirishni qayta ochish (o'qituvchi uchun 3 kunlik oyna) o'zgarmadi.
--
+
+## 6-qadam: maktab davomati o'zgarishlari tarixi
+5-qadamdagi markaz tarixi maktab moduliga ham qo'shildi.
+- Yangi `SchoolAttendanceChange` modeli (faqat qo'shiladi; migratsiya `school/0012`): har yangi belgi, har o'zgarish va `default_status` bilan avtomatik belgilash — eski/yangi holat va izoh, kim, qachon. O'zgarmagan qayta yuborish yozilmaydi.
+- `GET lessons/<id>/attendance/history/?student=` (`school.view`). O'qituvchi faqat o'z darsi tarixini ko'radi, filial xodimi faqat o'z filialini (aks holda `404`).
+- Migratsiyadan oldingi belgilar uchun tarix yo'q.
+- Testlar: `tests/school/test_attendance_history.py` (4).
+
+## 7-qadam: ikkita kichik ma'lumot sizishini yopish
+- **Jadval to'qnashuvi xabari**: boshqa filial guruhi bilan to'qnashganda xabarda guruh nomi o'rniga «boshqa filialdagi (filial nomi) guruh» yoziladi. To'qnashuv tekshiruvi avvalgidek tashkilot bo'yicha ishlaydi (o'qituvchi filiallar orasida ham ikki joyda bo'la olmaydi). O'z filialidagi to'qnashuvda guruh nomi ko'rinadi.
+- **A'zolar ro'yxati**: o'qituvchi hamkasblarning `email` va `phone` maydonlarini ko'rmaydi (bo'sh qator qaytadi); o'zinikini va ismlarni ko'radi. Egasi, direktor, admin, hisobchi — o'zgarishsiz.
+- Testlar: `tests/crm/test_privacy_leaks.py` (4).
+- Qolgan: audit jurnali faqat egasi/direktorga ochiq (filial bo'yicha bo'lish kerak emas).
+- 

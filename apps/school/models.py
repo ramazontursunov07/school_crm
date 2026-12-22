@@ -494,6 +494,31 @@ class SchoolAttendance(models.Model):
         ]
 
 
+class SchoolAttendanceChange(models.Model):
+    """Davomat o'zgarishlari tarixi: har belgi va har o'zgarish alohida qator (faqat qo'shiladi)."""
+
+    lesson = models.ForeignKey(SchoolLesson, on_delete=models.CASCADE, related_name="attendance_changes")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="+")
+    old_status = models.CharField(max_length=10, choices=SchoolAttendanceStatus.choices, blank=True)
+    new_status = models.CharField(max_length=10, choices=SchoolAttendanceStatus.choices)
+    old_note = models.CharField(max_length=200, blank=True)
+    new_note = models.CharField(max_length=200, blank=True)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+        indexes = [models.Index(fields=["lesson", "student"], name="schatt_lesson_student")]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Davomat tarixi o'zgartirilmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Davomat tarixi o'chirilmaydi.")
+
+
 class SchoolGradeKind(models.TextChoices):
     LESSON = "lesson", "Dars bahosi"
     HOMEWORK = "homework", "Uy vazifasi"
@@ -818,4 +843,3 @@ class SchoolAccountLink(models.Model):
             models.UniqueConstraint(fields=["student"], condition=Q(revoked_at__isnull=True, kind="student"),
                                     name="school_one_student_account"),
         ]
-        

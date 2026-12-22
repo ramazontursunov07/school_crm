@@ -87,7 +87,7 @@ def _slot_conflicts(organization, weekday, start, end, *, room, group, exclude_s
     qs = ScheduleSlot.objects.filter(
         group__organization=organization, group__status__in=LIVE_GROUP_STATUSES, is_active=True,
         weekday=weekday, start_time__lt=end, end_time__gt=start,
-    ).select_related("group", "room")
+    ).select_related("group__branch", "room")
     if exclude_slot is not None:
         qs = qs.exclude(pk=exclude_slot)
     who = Q(group=group)
@@ -99,6 +99,14 @@ def _slot_conflicts(organization, weekday, start, end, *, room, group, exclude_s
         yield other
 
 
+def _group_label(other_group, group):
+    """Boshqa filial guruhining nomi sizib chiqmasin: faqat filial nomi ko'rsatiladi."""
+    if other_group.pk == group.pk or other_group.branch_id == group.branch_id:
+        return f"'{other_group.name}' guruhi"
+    b = other_group.branch.name if other_group.branch_id else "boshqa"
+    return f"boshqa filialdagi ({b}) guruh"
+
+
 def _describe(other_group, other_room, other_start, other_end, group, room):
     if other_group.pk == group.pk:
         reason = "bu guruhning o'zi"
@@ -106,7 +114,7 @@ def _describe(other_group, other_room, other_start, other_end, group, room):
         reason = f"'{room.name}' xonasi"
     else:
         reason = "o'qituvchi"
-    return f"{reason} band: '{other_group.name}' guruhi {_fmt(other_start)}–{_fmt(other_end)}"
+    return f"{reason} band: {_group_label(other_group, group)} {_fmt(other_start)}–{_fmt(other_end)}"
 
 
 def _check_slot_free(organization, weekday, start, end, *, room, group, exclude_slot=None):
@@ -118,7 +126,7 @@ def _check_slot_free(organization, weekday, start, end, *, room, group, exclude_
 def _check_lesson_free(organization, date, start, end, *, room, group, exclude_lesson=None):
     qs = Lesson.objects.filter(
         group__organization=organization, date=date, start_time__lt=end, end_time__gt=start,
-    ).exclude(status=LessonStatus.CANCELLED).select_related("group", "room")
+    ).exclude(status=LessonStatus.CANCELLED).select_related("group__branch", "room")
     if exclude_lesson is not None:
         qs = qs.exclude(pk=exclude_lesson)
     who = Q(group=group)
@@ -142,7 +150,8 @@ def _check_times(start, end):
 
 def check_group_teacher_free(group, new_teacher_id):
     """O'qituvchi almashtirilganda guruhning mavjud jadvali yangi o'qituvchiga to'qnashmasligi kerak."""
-    probe = Group(pk=group.pk, organization=group.organization, teacher_id=new_teacher_id)
+    probe = Group(pk=group.pk, organization=group.organization, teacher_id=new_teacher_id,
+                  branch_id=group.branch_id)
     probe.name = group.name
     for slot in ScheduleSlot.objects.filter(group=group, is_active=True).select_related("room"):
         _check_slot_free(group.organization, slot.weekday, slot.start_time, slot.end_time,

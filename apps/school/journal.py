@@ -26,6 +26,7 @@ from .models import (
     Holiday,
     JournalLessonStatus,
     SchoolAttendance,
+    SchoolAttendanceChange,
     SchoolAttendanceStatus,
     SchoolGrade,
     SchoolGradeKind,
@@ -215,15 +216,22 @@ def mark_attendance(*, lesson, user, role, records, default_status=None, request
         a = existing.get(sid)
         if r["status"] == SchoolAttendanceStatus.ABSENT and (a is None or a.status != r["status"]):
             newly_absent.append(sid)
+        note = r.get("note", "")
+        if a is None or a.status != r["status"] or a.note != note:
+            SchoolAttendanceChange.objects.create(
+                lesson=obj, student_id=sid, changed_by=user, old_status=a.status if a else "",
+                new_status=r["status"], old_note=a.note if a else "", new_note=note)
         if a is None:
             a = SchoolAttendance(lesson=obj, student_id=sid)
-        a.status, a.note, a.marked_by = r["status"], r.get("note", ""), user
+        a.status, a.note, a.marked_by = r["status"], note, user
         a.save()
         existing[sid] = a
     if default_status:
         for sid in students:
             if sid not in existing:
                 a = SchoolAttendance.objects.create(lesson=obj, student_id=sid, status=default_status, marked_by=user)
+                SchoolAttendanceChange.objects.create(lesson=obj, student_id=sid, changed_by=user,
+                                                      new_status=default_status)
                 existing[sid] = a
                 if default_status == SchoolAttendanceStatus.ABSENT:
                     newly_absent.append(sid)
