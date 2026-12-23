@@ -24,10 +24,10 @@ class RoleTests(SimpleTestCase):
         self.assertFalse(roles.has_permission("hacker", roles.ORG_VIEW))
         self.assertFalse(roles.can_assign("hacker", Role.TEACHER))
 
-    def test_only_owner_manages_organization_settings(self):
+    def test_owner_and_director_manage_organization_settings(self):
         for role in Role.values:
             self.assertEqual(
-                roles.has_permission(role, roles.ORG_MANAGE), role == Role.OWNER
+                roles.has_permission(role, roles.ORG_MANAGE), role in (Role.OWNER, Role.DIRECTOR)
             )
 
     def test_can_assign_requires_higher_rank(self):
@@ -37,4 +37,3 @@ class RoleTests(SimpleTestCase):
         self.assertFalse(roles.can_assign(Role.DIRECTOR, Role.DIRECTOR))
         self.assertFalse(roles.can_assign(Role.ADMIN, Role.DIRECTOR))
         self.assertTrue(roles.can_assign(Role.ADMIN, Role.TEACHER))
-        

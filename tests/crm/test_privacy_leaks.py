@@ -57,3 +57,4 @@ class MemberContactTests(Base):
         rows = self.client.get(self.url("member-list")).json()
         rows = rows["results"] if isinstance(rows, dict) else rows
         self.assertIn("t@example.com", [x["user"]["email"] for x in rows])
+        

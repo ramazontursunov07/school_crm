@@ -843,3 +843,4 @@ class SchoolAccountLink(models.Model):
             models.UniqueConstraint(fields=["student"], condition=Q(revoked_at__isnull=True, kind="student"),
                                     name="school_one_student_account"),
         ]
+        

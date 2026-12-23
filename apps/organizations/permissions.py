@@ -50,7 +50,7 @@ class OrganizationPermission(BasePermission):
             return True
         method = "GET" if request.method == "HEAD" else request.method
         permission = getattr(view, "permission_map", {}).get(method)
-        if permission is None or not roles.has_permission(membership.role, permission):
+        if permission is None or not roles.has_org_permission(membership, permission):
             raise PermissionDenied("Bu amalni bajarishga ruxsat yo'q.")
         if (
             method not in SAFE_METHODS

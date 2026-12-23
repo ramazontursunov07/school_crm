@@ -156,6 +156,8 @@ class Course(models.Model):
     description = models.TextField("tavsif", blank=True, max_length=2000)
     price_monthly = models.DecimalField("oylik narx", max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=3, default="UZS")
+    # Bo'sh (NULL) — kurs barcha filiallar uchun; to'ldirilsa, kursdan faqat shu filial guruhlari ochiladi.
+    branch = models.ForeignKey(Branch, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     is_active = models.BooleanField("faol", default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -208,3 +208,4 @@ class TeacherConflictTests(Base):
         g2.save()
         self.slot(group=self.group, start="10:00", end="11:00", room=None)
         self.slot(group=g2, start="10:00", end="11:00", room=None, expect=409)
+        

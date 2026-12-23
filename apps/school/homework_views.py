@@ -270,3 +270,4 @@ class ExamResultsView(HomeworkMixin, APIView):
         pairs = svc.record_exam_results(exam=ex, user=request.user, role=self.membership.role,
                                         records=ser.validated_data["records"], request=request)
         return Response(ExamResultItemSerializer(_exam_items(pairs), many=True).data)
+    

@@ -16,6 +16,7 @@ from .models import Branch, BranchTransfer, Invitation, Membership, Organization
 from .permissions import OrganizationScopedMixin
 from .serializers import (
     AcceptInvitationSerializer,
+    AdminPermissionsSerializer,
     BranchSerializer,
     BranchTransferInputSerializer,
     BranchTransferSerializer,
@@ -75,6 +76,11 @@ class OrganizationDetailView(OrganizationScopedMixin, generics.RetrieveUpdateAPI
         return organization
 
     def perform_update(self, serializer):
+        if "type" in serializer.validated_data and serializer.validated_data["type"] != serializer.instance.type \
+                and self.membership.role != roles.Role.OWNER:
+            raise PermissionDenied(
+                "Tashkilot turini faqat egasi o'zgartira oladi.", code="owner_only"
+            )
         changes = _changes(serializer.instance, serializer.validated_data)
         serializer.save()
         if changes:
@@ -86,6 +92,38 @@ class OrganizationDetailView(OrganizationScopedMixin, generics.RetrieveUpdateAPI
                 metadata={"changes": changes},
                 request=self.request,
             )
+
+
+class AdminPermissionsView(OrganizationScopedMixin, APIView):
+    """Direktor (yoki egasi) administratordan qaysi ruxsatlarni olib qo'yishini belgilaydi."""
+
+    http_method_names = ["get", "put", "head", "options"]
+    permission_map = {"GET": roles.ORG_MANAGE, "PUT": roles.ORG_MANAGE}
+
+    def _data(self, organization):
+        return {"denied": sorted(organization.admin_denied_permissions or []),
+                "delegable": sorted(roles.ADMIN_DELEGABLE)}
+
+    @extend_schema(responses=AdminPermissionsSerializer)
+    def get(self, request, org_id):
+        return Response(AdminPermissionsSerializer(self._data(self.organization)).data)
+
+    @extend_schema(request=AdminPermissionsSerializer, responses=AdminPermissionsSerializer)
+    @transaction.atomic
+    def put(self, request, org_id):
+        ser = AdminPermissionsSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        organization = Organization.objects.select_for_update().get(pk=self.organization.pk)
+        old = sorted(organization.admin_denied_permissions or [])
+        new = sorted(set(ser.validated_data["denied"]))
+        if old != new:
+            organization.admin_denied_permissions = new
+            organization.save(update_fields=["admin_denied_permissions", "updated_at"])
+            log_action(
+                action="organization.admin_permissions_changed", organization=organization,
+                actor=request.user, target=organization,
+                metadata={"denied": {"old": old, "new": new}}, request=request)
+        return Response(AdminPermissionsSerializer(self._data(organization)).data)
 
 
 class BranchViewSet(
@@ -179,6 +217,13 @@ class MemberViewSet(
     # Obuna tekshiruvi services.update_membership ichida: xodimning kirishini
     # yopish obunasiz ham mumkin.
     subscription_exempt_methods = ("PATCH",)
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        membership = getattr(self, "membership", None)
+        ctx["hide_contacts"] = membership is not None and membership.role == roles.Role.TEACHER
+        ctx["viewer_id"] = self.request.user.pk
+        return ctx
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):

@@ -1,196 +1,206 @@
 from django.contrib.auth import get_user_model
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.audit.models import AuditLog
+from apps.organizations.models import Branch
 
-from .models import Branch, BranchTransfer, Invitation, Membership, Organization
-from .roles import Role, can_assign
+from . import services
+from .models import Guardian, Lead, LeadStatus, Relation, Student, StudentGuardian
 
 User = get_user_model()
 
 
-class OrganizationSerializer(serializers.ModelSerializer):
-    my_role = serializers.CharField(read_only=True)
-    country = serializers.RegexField(
-        r"^[A-Za-z]{2}$",
-        default="UZ",
-        error_messages={"invalid": "Davlat kodi 2 harfdan iborat bo'lishi kerak."},
-    )
+class StudentGuardianSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="guardian_id", read_only=True)
+    full_name = serializers.CharField(source="guardian.full_name", read_only=True)
+    phone = serializers.CharField(source="guardian.phone", read_only=True)
 
     class Meta:
-        model = Organization
-        fields = [
-            "id",
-            "name",
-            "slug",
-            "type",
-            "country",
-            "is_active",
-            "my_role",
-            "created_at",
-        ]
-        read_only_fields = ["id", "slug", "is_active", "created_at"]
+        model = StudentGuardian
+        fields = ["id", "full_name", "phone", "relation", "is_primary"]
+        read_only_fields = fields
 
-    def validate_name(self, value):
+
+class StudentSerializer(serializers.ModelSerializer):
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), required=False, allow_null=True
+    )
+    guardians = StudentGuardianSerializer(source="guardian_links", many=True, read_only=True)
+
+    class Meta:
+        model = Student
+        fields = ["id", "first_name", "last_name", "birth_date", "phone", "branch", "status",
+                  "note", "guardians", "created_at", "updated_at"]
+        read_only_fields = ["id", "guardians", "created_at", "updated_at"]
+
+    def validate_first_name(self, value):
         value = value.strip()
         if not value:
-            raise serializers.ValidationError("Nom bo'sh bo'lishi mumkin emas.")
+            raise serializers.ValidationError("Ismni kiriting.")
         return value
 
-    def validate_country(self, value):
-        return value.upper()
+    def validate_phone(self, value):
+        return services.normalize_phone(value) if value else ""
 
+    def validate_birth_date(self, value):
+        from django.utils import timezone
 
-class BranchSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Branch
-        fields = ["id", "name", "address", "phone", "is_active", "created_at"]
-        read_only_fields = ["id", "created_at"]
-
-    def validate_name(self, value):
-        value = value.strip()
-        if not value:
-            raise serializers.ValidationError("Nom bo'sh bo'lishi mumkin emas.")
-        duplicates = Branch.objects.filter(
-            organization=self.context["organization"], name__iexact=value
-        )
-        if self.instance is not None:
-            duplicates = duplicates.exclude(pk=self.instance.pk)
-        if duplicates.exists():
-            raise serializers.ValidationError(
-                "Bu nomli filial allaqachon mavjud."
-            )
+        if value and value > timezone.localdate():
+            raise serializers.ValidationError("Tug'ilgan sana kelajakda bo'lishi mumkin emas.")
         return value
 
 
-@extend_schema_field(OpenApiTypes.INT)
-class OrganizationBranchField(serializers.PrimaryKeyRelatedField):
-    """Faqat joriy tashkilotning faol filiallarini qabul qiladi. Boshqa
-    tashkilot filiali 'topilmadi' xatosini beradi."""
-
-    def get_queryset(self):
-        return Branch.objects.filter(
-            organization=self.context["organization"], is_active=True
-        )
-
-
-class UserBriefSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ["id", "username", "first_name", "last_name", "email", "phone"]
-        read_only_fields = fields
-
-
-class MemberSerializer(serializers.ModelSerializer):
-    user = UserBriefSerializer(read_only=True)
-    branch = serializers.PrimaryKeyRelatedField(read_only=True)
+class GuardianSerializer(serializers.ModelSerializer):
+    students = serializers.SerializerMethodField()
 
     class Meta:
-        model = Membership
-        fields = ["id", "user", "role", "branch", "is_active", "joined_at"]
-        read_only_fields = fields
+        model = Guardian
+        fields = ["id", "full_name", "phone", "note", "students", "created_at"]
+        read_only_fields = ["id", "students", "created_at"]
 
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        # O'qituvchi hamkasblarning aloqa ma'lumotini (email, telefon) ko'rmaydi; o'zinikini ko'radi.
-        if self.context.get("hide_contacts") and instance.user_id != self.context.get("viewer_id"):
-            data["user"] = {**data["user"], "email": "", "phone": ""}
-        return data
+    def get_students(self, guardian) -> list[int]:
+        return [link.student_id for link in guardian.student_links.all()]
 
 
-class MemberUpdateSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=Role.choices, required=False)
-    branch = OrganizationBranchField(required=False, allow_null=True)
-    is_active = serializers.BooleanField(required=False)
+class LinkGuardianSerializer(serializers.Serializer):
+    guardian = serializers.IntegerField()
+    relation = serializers.ChoiceField(choices=Relation.choices, default=Relation.OTHER)
+    is_primary = serializers.BooleanField(default=False)
 
 
-class InvitationSerializer(serializers.ModelSerializer):
-    status = serializers.CharField(source="effective_status", read_only=True)
-    branch = serializers.PrimaryKeyRelatedField(read_only=True)
-
-    class Meta:
-        model = Invitation
-        fields = [
-            "id",
-            "email",
-            "phone",
-            "role",
-            "branch",
-            "status",
-            "invited_by",
-            "expires_at",
-            "created_at",
-        ]
-        read_only_fields = fields
-
-
-class InvitationCreateSerializer(serializers.Serializer):
-    email = serializers.EmailField(required=False, allow_blank=True, allow_null=True)
-    phone = serializers.CharField(
-        required=False, allow_blank=True, allow_null=True, max_length=20
+class LeadSerializer(serializers.ModelSerializer):
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), required=False, allow_null=True
     )
-    role = serializers.ChoiceField(choices=Role.choices)
-    branch = OrganizationBranchField(required=False, allow_null=True)
+    assigned_to = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(), required=False, allow_null=True
+    )
 
-    def validate_role(self, value):
-        if not can_assign(self.context["membership"].role, value):
-            raise serializers.ValidationError("Bu rolni berishga ruxsat yo'q.")
+    class Meta:
+        model = Lead
+        fields = ["id", "name", "phone", "source", "interest", "note", "status", "lost_reason",
+                  "branch", "assigned_to", "application", "student", "created_at", "updated_at"]
+        read_only_fields = ["id", "application", "student", "created_at", "updated_at"]
+        extra_kwargs = {"status": {"required": False}}
+
+    def validate_status(self, value):
+        if value == LeadStatus.CONVERTED:
+            raise serializers.ValidationError("Mijozni aylantirish uchun 'convert' amalidan foydalaning.")
+        return value
+
+    def validate_name(self, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise serializers.ValidationError("Ismni kiriting.")
+        return value
+
+
+class ConvertLeadSerializer(serializers.Serializer):
+    first_name = serializers.CharField(max_length=100, required=False)
+    last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), required=False, allow_null=True
+    )
+
+
+# --- Kurslar, guruhlar, qabul ---------------------------------------------------
+
+from .models import Course, Enrollment, Group  # noqa: E402
+
+
+class CourseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Course
+        fields = ["id", "name", "description", "price_monthly", "currency", "branch", "is_active", "created_at"]
+        read_only_fields = ["id", "currency", "created_at"]
+        extra_kwargs = {"branch": {"required": False, "allow_null": True}}
+
+    def validate_name(self, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise serializers.ValidationError("Nomni kiriting.")
+        return value
+
+    def validate_price_monthly(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Narx manfiy bo'lishi mumkin emas.")
+        return value
+
+
+class GroupSerializer(serializers.ModelSerializer):
+    course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False, allow_null=True)
+    teacher = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False, allow_null=True)
+    course_name = serializers.CharField(source="course.name", read_only=True)
+    teacher_name = serializers.SerializerMethodField()
+    students_count = serializers.SerializerMethodField()
+    free_slots = serializers.SerializerMethodField()
+    effective_price = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Group
+        fields = ["id", "name", "course", "course_name", "branch", "teacher", "teacher_name",
+                  "capacity", "price_monthly", "effective_price", "start_date", "end_date", "status",
+                  "students_count", "free_slots", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+        extra_kwargs = {
+            "capacity": {"min_value": 1},
+            "price_monthly": {"min_value": 0},
+        }
+
+    def get_teacher_name(self, group) -> str | None:
+        if group.teacher is None:
+            return None
+        return group.teacher.get_full_name().strip() or group.teacher.username
+
+    def get_students_count(self, group) -> int:
+        return getattr(group, "students_count", 0)
+
+    def get_free_slots(self, group) -> int | None:
+        if group.capacity is None:
+            return None
+        return max(group.capacity - getattr(group, "students_count", 0), 0)
+
+    def validate_name(self, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise serializers.ValidationError("Nomni kiriting.")
         return value
 
     def validate(self, attrs):
-        # User modeli bilan bir xil normalizatsiya
-        email = (attrs.get("email") or "").strip().lower() or None
-        phone = (attrs.get("phone") or "").strip() or None
-        if not email and not phone:
-            raise serializers.ValidationError(
-                {"detail": "Email yoki telefon raqamini kiriting."}
-            )
-        attrs["email"] = email
-        attrs["phone"] = phone
-        attrs.setdefault("branch", None)
+        start = attrs.get("start_date", getattr(self.instance, "start_date", None))
+        end = attrs.get("end_date", getattr(self.instance, "end_date", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"end_date": "Tugash sanasi boshlanishdan oldin bo'lmaydi."})
         return attrs
 
 
-class AcceptInvitationSerializer(serializers.Serializer):
-    token = serializers.CharField(max_length=200)
-
-
-class AuditLogSerializer(serializers.ModelSerializer):
-    actor = UserBriefSerializer(read_only=True)
+class EnrollmentSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source="student.__str__", read_only=True)
+    student_phone = serializers.CharField(source="student.phone", read_only=True)
+    group_name = serializers.CharField(source="group.name", read_only=True)
+    effective_price = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
 
     class Meta:
-        model = AuditLog
-        fields = [
-            "id",
-            "actor",
-            "action",
-            "target_type",
-            "target_id",
-            "metadata",
-            "ip_address",
-            "created_at",
-        ]
+        model = Enrollment
+        fields = ["id", "group", "group_name", "student", "student_name", "student_phone", "status",
+                  "joined_at", "left_at", "left_reason", "price_monthly", "effective_price", "transferred_from"]
         read_only_fields = fields
 
 
-class BranchTransferInputSerializer(serializers.Serializer):
-    to_branch = serializers.IntegerField(min_value=1)
-    reason = serializers.CharField(max_length=300, trim_whitespace=True)
+class EnrollInputSerializer(serializers.Serializer):
+    student = serializers.IntegerField()
+    joined_at = serializers.DateField(required=False)
+    price_monthly = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
+                                             allow_null=True, min_value=0)
 
 
-class BranchTransferSerializer(serializers.ModelSerializer):
-    from_branch_name = serializers.CharField(source="from_branch.name", read_only=True, default=None)
-    to_branch_name = serializers.CharField(source="to_branch.name", read_only=True)
-    # Oddiy matn: boshqa ilovalardagi `kind` maydonlari bilan OpenAPI enum nomi to'qnashmasin.
-    kind = serializers.CharField(read_only=True)
+class TransferInputSerializer(serializers.Serializer):
+    to_group = serializers.IntegerField()
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    joined_at = serializers.DateField(required=False)
+    price_monthly = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
+                                             allow_null=True, min_value=0)
 
-    class Meta:
-        model = BranchTransfer
-        fields = [
-            "id", "kind", "target_id", "target_name",
-            "from_branch", "from_branch_name", "to_branch", "to_branch_name",
-            "reason", "performed_by", "created_at",
-        ]
-        read_only_fields = fields
+
+class LeaveInputSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")

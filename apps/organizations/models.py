@@ -31,6 +31,8 @@ class Organization(models.Model):
     # ISO 3166-1 alpha-2. 7-bosqichda baholash sozlamalari shunga bog'lanadi.
     country = models.CharField("davlat", max_length=2, default="UZ")
     is_active = models.BooleanField("faol", default=True)
+    # Direktor/egasi administratordan olib qo'ygan ruxsatlar (roles.ADMIN_DELEGABLE ichidan).
+    admin_denied_permissions = models.JSONField("administratordan olingan ruxsatlar", default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -301,8 +301,15 @@ def _unique_name_error(field, message):
     return CrmConflict(f"{field}_exists", message)
 
 
+def _check_course_branch(organization, course, branch):
+    """Filialga bog'langan kursdan faqat shu filial guruhi ochiladi (NULL kurs — hamma filial uchun)."""
+    if course.branch_id is not None and (branch is None or branch.pk != course.branch_id):
+        raise ValidationError({"course": ["Bu kurs boshqa filialga tegishli."]})
+
+
 @transaction.atomic
 def create_course(*, organization, user, data, request=None):
+    _check_branch(organization, data.get("branch"))
     try:
         with transaction.atomic():
             course = Course.objects.create(organization=organization, **data)
@@ -315,6 +322,15 @@ def create_course(*, organization, user, data, request=None):
 
 @transaction.atomic
 def update_course(*, course, user, data, request=None):
+    if "branch" in data:
+        _check_branch(course.organization, data["branch"])
+        new_id = data["branch"].pk if data["branch"] is not None else None
+        if new_id != course.branch_id and new_id is not None:
+            # Kursni filialga bog'lashdan oldin boshqa filial (yoki filialsiz) guruhlari qolmasligi kerak.
+            clash = Group.objects.filter(course=course).exclude(branch_id=new_id).count()
+            if clash:
+                raise ValidationError({"branch": [
+                    f"Bu kursdan boshqa filialda (yoki filialsiz) {clash} ta guruh ochilgan."]})
     changes = {k: {"old": str(getattr(course, k)), "new": str(v)}
                for k, v in data.items() if getattr(course, k) != v}
     for key, value in data.items():
@@ -350,6 +366,7 @@ def create_group(*, organization, user, data, request=None):
     if not data["course"].is_active:
         raise ValidationError({"course": ["Kurs faol emas."]})
     _check_branch(organization, data.get("branch"))
+    _check_course_branch(organization, data["course"], data.get("branch"))
     _check_teacher(organization, data.get("teacher"))
     try:
         with transaction.atomic():
@@ -378,6 +395,7 @@ def update_group(*, group, user, data, request=None):
         raise ValidationError({"course": ["Guruh kursini o'zgartirib bo'lmaydi."]})
     if "branch" in data:
         _check_branch(organization, data["branch"])
+        _check_course_branch(organization, group.course, data["branch"])
     if "teacher" in data:
         _check_teacher(organization, data["teacher"])
         if data["teacher"] is not None and data["teacher"].pk != group.teacher_id:

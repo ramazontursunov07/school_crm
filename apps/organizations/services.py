@@ -216,6 +216,10 @@ def accept_invitation(*, user, raw_token, request=None):
                 ]
             }
         )
+    # Qulf tartibi: avval tashkilot, keyin a'zolik qatori (update_membership ham shunday).
+    # Aks holda qayta qo'shilayotgan xodim va uni qayta faollashtirayotgan administrator
+    # bir-birini kutib, deadlock'ga tushardi.
+    Organization.objects.select_for_update().get(pk=invitation.organization_id)
     membership = (
         Membership.objects.select_for_update()
         .filter(user=user, organization=invitation.organization)
@@ -300,7 +304,7 @@ def update_membership(*, target, actor_membership, changes, request=None):
     if (
         actor is None
         or not actor.is_active
-        or not roles.has_permission(actor.role, roles.MEMBERS_MANAGE)
+        or not roles.has_org_permission(actor, roles.MEMBERS_MANAGE)
     ):
         raise PermissionDenied("Sizning huquqlaringiz o'zgargan. Qayta urinib ko'ring.")
 
@@ -335,8 +339,8 @@ def update_membership(*, target, actor_membership, changes, request=None):
     new_branch = changes.get("branch", target.branch)
     if "branch" in changes:
         new_branch_id = new_branch.pk if new_branch is not None else None
-        if new_branch_id != target.branch_id and not roles.has_permission(
-            actor.role, roles.BRANCH_TRANSFER
+        if new_branch_id != target.branch_id and not roles.has_org_permission(
+            actor, roles.BRANCH_TRANSFER
         ):
             raise PermissionDenied(
                 "Xodimni filialga biriktirish yoki ko'chirish faqat egasi va direktorga ruxsat etiladi.",

@@ -244,4 +244,17 @@ Eski (migratsiyadan oldingi) belgilar uchun tarix yo'q: tarix migratsiyadan bosh
 - **A'zolar ro'yxati**: o'qituvchi hamkasblarning `email` va `phone` maydonlarini ko'rmaydi (bo'sh qator qaytadi); o'zinikini va ismlarni ko'radi. Egasi, direktor, admin, hisobchi — o'zgarishsiz.
 - Testlar: `tests/crm/test_privacy_leaks.py` (4).
 - Qolgan: audit jurnali faqat egasi/direktorga ochiq (filial bo'yicha bo'lish kerak emas).
-- 
+
+## 8-qadam: qulf tartibi (deadlock xavfi)
+- **Topilma**: `accept_invitation` avval a'zolik qatorini, keyin (limit tekshiruvida) tashkilot qatorini qulflardi; `update_membership` (qayta faollashtirish) esa teskari: avval tashkilot, keyin a'zolik. Chiqib ketgan xodim yangi taklifni qabul qilayotgan paytda administrator uni qayta faollashtirsa, ikki so'rov bir-birini kutib qolardi (PostgreSQL bittasini xato bilan to'xtatardi).
+- **Tuzatish**: `accept_invitation` endi a'zolik qatoridan oldin tashkilot qatorini qulflaydi — barcha joyda tartib bir xil: tashkilot → a'zolik.
+- **Test**: `tests/organizations/test_lock_order.py` (2) — haqiqiy `FOR UPDATE` so'rovlari tartibini tekshiradi (eski kodda yiqiladi).
+- **Flaky payroll testi** (`test_teachers_report_substitutions_and_missing_attendance`): 6 marta alohida, teskari tartibda parallel ham o'tdi; sana/tartib/vaqtga bog'liqlik topilmadi. Sababi noma'lum, kuzatuvda qoladi (qayta yiqilsa, to'liq xato matnini yuboring).
+
+## 9. Qolgan uchta kamchilikni yopish
+
+1. **Direktor tashkilot va filiallarni boshqaradi.** Direktor endi `org.manage` huquqiga ega (faqat `billing.manage` — to'lov/tarif — egasida qoldi). Tashkilot *turini* (`type`) faqat Egasi o'zgartiradi (`owner_only`).
+2. **Administrator huquqlari direktor belgilagan chegarada.** `Organization.admin_denied_permissions` (migratsiya `organizations/0003`). Direktor/Egasi `GET/PUT /organizations/<id>/admin-permissions/` orqali administratordan olinadigan huquqlarni belgilaydi (`branch.manage`, `members.manage`, ... — faqat yozuv huquqlari; o'qish huquqlari olinmaydi, `org.manage` ro'yxatda yo'q). O'zgarish auditga yoziladi (`organization.admin_permissions_changed`). Tekshiruv: `roles.has_org_permission`.
+3. **Kurslar filiallar bilan bog'landi.** `Course.branch` (NULL = barcha filiallar uchun; migratsiya `crm/0008`). Filialga bog'langan kursdan faqat shu filialda guruh ochiladi (yaratish va guruh filialini o'zgartirishda tekshiriladi). Filialga biriktirilgan xodim faqat umumiy va o'z filiali kurslarini ko'radi; yangi kurs o'z filialiga bog'lanadi; umumiy kursni o'zgartira olmaydi (`branch_forbidden`). Boshqa filial/filialsiz guruhlari bor kursni filialga bog'lab bo'lmaydi.
+
+Testlar: `tests/organizations/test_admin_policy.py`, `tests/crm/test_course_branch.py`; jami 1270 test.

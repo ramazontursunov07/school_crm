@@ -134,7 +134,9 @@ _READ_ONLY = frozenset({ORG_VIEW, BRANCH_VIEW, MEMBERS_VIEW, LISTING_VIEW, SALAR
 ROLE_PERMISSIONS = {
     Role.OWNER: _ALL,
     # Obuna va to'lov: boshqarish faqat egasida, ko'rish direktor va hisobchida ham.
-    Role.DIRECTOR: _ALL - {ORG_MANAGE, BILLING_MANAGE},
+    # Direktor tashkilot sozlamalarini (nom, davlat) boshqaradi; tashkilot TURINI faqat egasi o'zgartiradi
+    # (OrganizationDetailView), chunki tur modullarga kirishni almashtiradi.
+    Role.DIRECTOR: _ALL - {BILLING_MANAGE},
     Role.ADMIN: _READ_ONLY
     | {
         BRANCH_MANAGE,
@@ -183,6 +185,20 @@ ROLE_PERMISSIONS = {
 
 def has_permission(role, permission):
     return permission in ROLE_PERMISSIONS.get(role, frozenset())
+
+
+# Direktor (yoki egasi) administratordan olib qo'yishi mumkin bo'lgan ruxsatlar: administratorning
+# o'qish-minimumidan (`_READ_ONLY`) tashqari hamma ruxsati.
+ADMIN_DELEGABLE = frozenset(ROLE_PERMISSIONS[Role.ADMIN] - _READ_ONLY)
+
+
+def has_org_permission(membership, permission):
+    """Rol ruxsati + tashkilot sozlamasi: direktor administratordan olib qo'ygan ruxsatlar rad etiladi."""
+    if not has_permission(membership.role, permission):
+        return False
+    if membership.role == Role.ADMIN and permission in ADMIN_DELEGABLE:
+        return permission not in (membership.organization.admin_denied_permissions or [])
+    return True
 
 
 def can_assign(actor_role, target_role):

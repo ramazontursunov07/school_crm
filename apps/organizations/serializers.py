@@ -6,7 +6,7 @@ from rest_framework import serializers
 from apps.audit.models import AuditLog
 
 from .models import Branch, BranchTransfer, Invitation, Membership, Organization
-from .roles import Role, can_assign
+from .roles import ADMIN_DELEGABLE, Role, can_assign
 
 User = get_user_model()
 
@@ -91,6 +91,20 @@ class MemberSerializer(serializers.ModelSerializer):
         model = Membership
         fields = ["id", "user", "role", "branch", "is_active", "joined_at"]
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # O'qituvchi hamkasblarning aloqa ma'lumotini (email, telefon) ko'rmaydi; o'zinikini ko'radi.
+        if self.context.get("hide_contacts") and instance.user_id != self.context.get("viewer_id"):
+            data["user"] = {**data["user"], "email": "", "phone": ""}
+        return data
+
+
+class AdminPermissionsSerializer(serializers.Serializer):
+    denied = serializers.ListField(
+        child=serializers.ChoiceField(choices=sorted(ADMIN_DELEGABLE)), allow_empty=True
+    )
+    delegable = serializers.ListField(child=serializers.CharField(), read_only=True)
 
 
 class MemberUpdateSerializer(serializers.Serializer):

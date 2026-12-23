@@ -102,14 +102,20 @@ class OrganizationApiTests(TenantTestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.client.get(reverse("organization-list")).json()["count"], 0)
 
-    def test_only_owner_can_update_organization(self):
+    def test_owner_and_director_can_update_organization(self):
         owner, director = self.make_user("owner"), self.make_user("director")
+        admin = self.make_user("admin")
         org = self.make_org("Eski nom", owner=owner)
         self.join(director, org, Role.DIRECTOR)
+        self.join(admin, org, Role.ADMIN)
         url = reverse("organization-detail", args=[org.id])
 
-        self.login(director)
+        # Administrator tashkilot sozlamasini o'zgartira olmaydi; direktor — mumkin, lekin turini emas.
+        self.login(admin)
         self.assertEqual(self.client.patch(url, {"name": "Hack"}).status_code, 403)
+        self.login(director)
+        self.assertEqual(self.client.patch(url, {"name": "Direktor nomi"}).status_code, 200)
+        self.assertEqual(self.client.patch(url, {"type": "school"}).status_code in (400, 403), True)
 
         self.login(owner)
         response = self.client.patch(url, {"name": "Yangi nom", "slug": "hack", "is_active": False})
@@ -118,8 +124,8 @@ class OrganizationApiTests(TenantTestCase):
         self.assertEqual(org.name, "Yangi nom")
         self.assertNotEqual(org.slug, "hack")
         self.assertTrue(org.is_active)
-        log = AuditLog.objects.get(action="organization.updated")
-        self.assertEqual(log.metadata["changes"]["name"], {"old": "Eski nom", "new": "Yangi nom"})
+        log = AuditLog.objects.filter(action="organization.updated").order_by("-id").first()
+        self.assertEqual(log.metadata["changes"]["name"], {"old": "Direktor nomi", "new": "Yangi nom"})
 
     def test_put_and_delete_are_not_allowed(self):
         owner = self.make_user("owner")
@@ -208,4 +214,3 @@ class BranchApiTests(TenantTestCase):
             self.assertEqual(self.client.get(self.url).status_code, 200)
             self.assertEqual(self.client.post(self.url, {"name": f"N {role}"}).status_code, 403)
         self.assertEqual(Branch.objects.filter(organization=self.org).count(), 1)
-        

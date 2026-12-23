@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     AcceptInvitationView,
+    AdminPermissionsView,
     BranchViewSet,
     BranchTransferListView,
     InvitationViewSet,
@@ -24,6 +25,11 @@ urlpatterns = [
         "organizations/<int:org_id>/",
         OrganizationDetailView.as_view(),
         name="organization-detail",
+    ),
+    path(
+        "organizations/<int:org_id>/admin-permissions/",
+        AdminPermissionsView.as_view(),
+        name="admin-permissions",
     ),
     path("organizations/<int:org_id>/branches/", branch_list, name="branch-list"),
     path(

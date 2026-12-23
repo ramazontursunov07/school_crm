@@ -1,4 +1,3 @@
-
 # Rollar va huquqlar jadvali
 
 Bu fayl `python manage.py permission_matrix` buyrug'i bilan koddan avtomatik chiqariladi (`apps/organizations/roles.py`). Qo'lda tahrirlamang.
@@ -9,7 +8,7 @@ Rollar darajasi (yuqoridan pastga): Egasi > Direktor > Administrator > Hisobchi 
 
 | Ruxsat | Egasi | Direktor | Administrator | Hisobchi | O'qituvchi |
 |---|---|---|---|---|---|
-| `org.manage` | ✔ | — | — | — | — |
+| `org.manage` | ✔ | ✔ | — | — | — |
 | `org.view` | ✔ | ✔ | ✔ | ✔ | ✔ |
 
 ## Filiallar
