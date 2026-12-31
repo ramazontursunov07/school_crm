@@ -28,6 +28,7 @@ from .models import (
     Student,
     StudentStatus,
     TuitionPayment,
+    TuitionRefund,
 )
 from .schedule import summarize
 
@@ -80,9 +81,12 @@ def overview(org, start, end, branch_id=None, with_finance=False):
                                              paid_at__gte=start, paid_at__lte=end)
         exps = Expense.objects.filter(organization=org, status=RecordStatus.VALID,
                                       spent_at__gte=start, spent_at__lte=end)
+        refunds = TuitionRefund.objects.filter(organization=org, status=RecordStatus.VALID,
+                                               refunded_at__gte=start, refunded_at__lte=end)
         income, expense = _money(pays, branch_id), _money(exps, branch_id, "branch_id")
-        data["finance"] = {"income": income, "expense": expense, "net": income - expense,
-                           "debt": branch_debt(org, branch_id)}
+        refunded = _money(refunds, branch_id, "payment__group__branch_id")
+        data["finance"] = {"income": income, "refunded": refunded, "expense": expense,
+                           "net": income - refunded - expense, "debt": branch_debt(org, branch_id)}
     return data
 
 
@@ -99,12 +103,16 @@ def branches(org, start, end, only_branch=None):
     exps = Expense.objects.filter(organization=org, status=RecordStatus.VALID, spent_at__gte=start,
                                   spent_at__lte=end)
     expense = {r["branch_id"]: r["s"] for r in exps.values("branch_id").annotate(s=Sum("amount"))}
+    refunds = TuitionRefund.objects.filter(organization=org, status=RecordStatus.VALID,
+                                           refunded_at__gte=start, refunded_at__lte=end)
+    back = {r["payment__group__branch_id"]: r["s"]
+            for r in refunds.values("payment__group__branch_id").annotate(s=Sum("amount"))}
     out = []
     for bid in ids:
-        i, e = income.get(bid, ZERO), expense.get(bid, ZERO)
+        i, e, b = income.get(bid, ZERO), expense.get(bid, ZERO), back.get(bid, ZERO)
         out.append({"branch": bid, "name": names.get(bid, "Umumiy (filialsiz)"),
                     "active_students": students.get(bid, 0), "active_groups": groups.get(bid, 0),
-                    "income": i, "expense": e, "net": i - e})
+                    "income": i, "refunded": b, "expense": e, "net": i - b - e})
     return out
 
 

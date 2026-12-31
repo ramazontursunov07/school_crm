@@ -258,3 +258,21 @@ Eski (migratsiyadan oldingi) belgilar uchun tarix yo'q: tarix migratsiyadan bosh
 3. **Kurslar filiallar bilan bog'landi.** `Course.branch` (NULL = barcha filiallar uchun; migratsiya `crm/0008`). Filialga bog'langan kursdan faqat shu filialda guruh ochiladi (yaratish va guruh filialini o'zgartirishda tekshiriladi). Filialga biriktirilgan xodim faqat umumiy va o'z filiali kurslarini ko'radi; yangi kurs o'z filialiga bog'lanadi; umumiy kursni o'zgartira olmaydi (`branch_forbidden`). Boshqa filial/filialsiz guruhlari bor kursni filialga bog'lab bo'lmaydi.
 
 Testlar: `tests/organizations/test_admin_policy.py`, `tests/crm/test_course_branch.py`; jami 1270 test.
+
+## 10. 3-bosqich oxiri va 4-bosqich (moliya, maosh) — 1-bo'lak
+
+**Baholar tarixi.** CRM: `GradeChange` (`GET assessments/<id>/grades/history/`); maktab: `SchoolGradeChange` (`GET grades/history/`, filtrlar: `student`, `assignment`, `grade`). Har qo'yish, o'zgartirish va olib tashlash faqat qo'shiladigan yozuv; o'zgarmagan saqlash yozuv yaratmaydi; baho yoki test o'chirilsa ham tarix qoladi. Filial va o'qituvchi chegarasi baholar bilan bir xil.
+
+**Qidiruv/filtrlar.** O'quvchilar ro'yxati: `group`, `course` (hozir o'qiyotganlar), kurslar: `branch`. Filialga biriktirilgan xodim filtr bilan chegarani kengaytira olmaydi (`tests/crm/test_search_filters.py`). To'liq jarayon testi: `tests/crm/test_full_flow.py`.
+
+**To'lovni qaytarish.** `TuitionRefund` (`POST finance/payments/<id>/refund/`, `GET finance/refunds/`, `POST finance/refunds/<id>/void/`; huquq `payment.void`). To'lov o'zgarmaydi; qaytarish sabab bilan, `client_ref` orqali takrorlanmaydi, jami qaytarilgan summa to'lovdan oshmaydi, xato bo'lsa bekor qilinadi. Qarz hisobi, moliyaviy xulosa (`refunded`, `net`), filial hisobotlari va foizli maosh bazasi qaytarishni hisobga oladi.
+
+**Takroriy to'lovdan himoya.** `client_ref`siz so'rov bilan 2 daqiqa ichida xuddi shunday to'lov kelsa — `409 possible_duplicate` (`confirm_duplicate: true` bilan tasdiqlanadi).
+
+**O'qituvchi almashtirilganda maosh.** `Lesson.taught_by` (dars o'tgan paytdagi o'qituvchi) va `TuitionPayment.teacher` (to'lov paytidagi o'qituvchi) saqlanadi; maosh shularga qarab hisoblanadi. Migratsiya mavjud yozuvlarni hozirgi guruh o'qituvchisi bilan to'ldiradi (boshqa ma'lumot yo'q).
+
+**Maosh tarixi.** `SalarySheetChange` (`GET salary/sheets/<id>/history/`): yaratish, qayta hisoblash, tuzatish, tasdiqlash; faqat qo'shiladi, o'zgarmagan qayta hisoblash yozuv yaratmaydi.
+
+**Hali bajarilmagan (4-bosqich, 2-bo'lak):** bo'lib to'lash va to'lov muddati / muddati o'tgan to'lovlar, narx o'zgarishi tarixi (hozir o'tgan oylar qarzi yangi narx bilan qayta hisoblanadi), individual maosh kelishuvi.
+
+Testlar: jami 1296.

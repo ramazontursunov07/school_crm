@@ -71,6 +71,7 @@ urlpatterns = [
     path(O + "lessons/<int:pk>/attendance/history/", j.LessonAttendanceHistoryView.as_view(), name="school-lesson-attendance-history"),
     path(O + "attendance/summary/", j.AttendanceSummaryView.as_view(), name="school-attendance-summary"),
     path(O + "grades/", j.GradeListCreateView.as_view(), name="school-grade-list"),
+    path(O + "grades/history/", j.GradeHistoryView.as_view(), name="school-grade-history"),
     path(O + "grades/<int:pk>/", j.GradeDetailView.as_view(), name="school-grade-detail"),
     path(O + "journal/", j.JournalView.as_view(), name="school-journal"),
     path(O + "students/<int:pk>/report/", j.StudentReportView.as_view(), name="school-student-report"),

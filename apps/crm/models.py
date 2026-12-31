@@ -340,11 +340,23 @@ class Lesson(models.Model):
     status = models.CharField(max_length=10, choices=LessonStatus.choices, default=LessonStatus.SCHEDULED)
     topic = models.CharField("mavzu", max_length=300, blank=True)
     cancel_reason = models.CharField(max_length=300, blank=True)
+    # Darsni o'tgan o'qituvchi: dars "o'tkazildi" bo'lgan paytdagi guruh o'qituvchisi. Keyin o'qituvchi
+    # almashtirilsa, o'tgan darslar (va ularning maoshi) o'zgarmaydi.
+    taught_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        if self.status == LessonStatus.HELD and self.taught_by_id is None and self.group.teacher_id:
+            self.taught_by_id = self.group.teacher_id
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = [*kwargs["update_fields"], "taught_by"]
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ["date", "start_time", "id"]
@@ -455,6 +467,33 @@ class Grade(models.Model):
         ]
 
 
+class GradeChange(models.Model):
+    """Baholar tarixi: har qo'yish, o'zgartirish va olib tashlash alohida qator (faqat qo'shiladi).
+    `new_score` bo'sh bo'lsa — baho olib tashlangan; `old_score` bo'sh bo'lsa — birinchi marta qo'yilgan."""
+
+    assessment = models.ForeignKey(Assessment, null=True, on_delete=models.SET_NULL, related_name="grade_changes")
+    assessment_title = models.CharField(max_length=200)
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="+")
+    old_score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    new_score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    old_comment = models.CharField(max_length=300, blank=True)
+    new_comment = models.CharField(max_length=300, blank=True)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+        indexes = [models.Index(fields=["assessment", "student"], name="gradechange_assess_student")]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Baholar tarixi o'zgartirilmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Baholar tarixi o'chirilmaydi.")
+
+
 class Homework(models.Model):
     group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name="homeworks")
     lesson = models.ForeignKey(Lesson, null=True, blank=True, on_delete=models.SET_NULL, related_name="homeworks")
@@ -555,7 +594,15 @@ class TuitionPayment(models.Model):
     voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     void_reason = models.CharField(max_length=300, blank=True)
     received_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    # To'lov qabul qilingan paytdagi guruh o'qituvchisi (foizli maosh hisobi shunga qarab; keyin o'zgarmaydi).
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk is None and self.teacher_id is None:
+            self.teacher_id = self.group.teacher_id
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ["-paid_at", "-id"]
@@ -569,6 +616,35 @@ class TuitionPayment(models.Model):
                                     name="tpay_unique_client_ref"),
             models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
                                    name="tpay_voided_has_time"),
+        ]
+
+
+class TuitionRefund(models.Model):
+    """To'lovni (to'liq yoki qisman) qaytarish. To'lov o'zgarmaydi; qaytarish alohida yozuv, xato bo'lsa bekor qilinadi."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="tuition_refunds")
+    payment = models.ForeignKey(TuitionPayment, on_delete=models.PROTECT, related_name="refunds")
+    amount = models.DecimalField("summa", max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=10, choices=PayMethod.choices, default=PayMethod.CASH)
+    refunded_at = models.DateField("qaytarilgan sana")
+    reason = models.CharField(max_length=300)
+    client_ref = models.CharField(max_length=64, blank=True)
+    status = models.CharField(max_length=10, choices=RecordStatus.choices, default=RecordStatus.VALID)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    void_reason = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-refunded_at", "-id"]
+        indexes = [models.Index(fields=["organization", "refunded_at"], name="trefund_org_date_idx")]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="trefund_amount_positive"),
+            models.UniqueConstraint(fields=["organization", "client_ref"], condition=~Q(client_ref=""),
+                                    name="trefund_unique_client_ref"),
+            models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
+                                   name="trefund_voided_has_time"),
         ]
 
 
@@ -672,6 +748,34 @@ class SalarySheet(models.Model):
         ]
 
 
+class SalarySheetChange(models.Model):
+    """Oylik hisob-kitob tarixi: har yaratish/qayta hisoblash/tuzatish/tasdiqlash alohida qator (faqat qo'shiladi)."""
+
+    sheet = models.ForeignKey(SalarySheet, on_delete=models.CASCADE, related_name="changes")
+    action = models.CharField(max_length=12)  # generated | recalculated | adjusted | approved
+    kind = models.CharField(max_length=12)
+    lessons_count = models.PositiveIntegerField(default=0)
+    income_base = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    calculated = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    adjustment = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    adjustment_note = models.CharField(max_length=300, blank=True)
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    status = models.CharField(max_length=10)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Maosh tarixi o'zgartirilmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Maosh tarixi o'chirilmaydi.")
+
+
 class SalaryPaymentKind(models.TextChoices):
     ADVANCE = "advance", "Avans"
     SALARY = "salary", "Ish haqi"
@@ -706,3 +810,4 @@ class SalaryPayment(models.Model):
             models.CheckConstraint(condition=Q(status="valid") | Q(voided_at__isnull=False),
                                    name="salpay_voided_has_time"),
         ]
+        

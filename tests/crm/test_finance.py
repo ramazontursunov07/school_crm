@@ -141,7 +141,7 @@ class PaymentTests(Base):
     def test_roles(self):
         p = self.pay()
         self.as_role("adm", Role.ADMIN)
-        self.pay(expect=201)  # administrator to'lov qabul qiladi
+        self.pay(expect=201, confirm_duplicate=True)  # administrator to'lov qabul qiladi
         self.assertEqual(self.client.get(self.url("fin-debtors")).status_code, 200)
         self.assertEqual(self.client.post(self.url("fin-payment-void", p["id"]), {"reason": "x"}).status_code, 403)
         self.assertEqual(self.client.get(self.url("fin-expense-list")).status_code, 403)
@@ -174,7 +174,8 @@ class PaymentTests(Base):
 class BalanceTests(Base):
     def test_charges_from_join_month_to_current_month(self):
         b = self.balance()
-        self.assertEqual(b["totals"], {"charged": "400000.00", "paid": "0.00", "balance": "-400000.00", "debt": "400000.00"})
+        self.assertEqual(b["totals"], {"charged": "400000.00", "paid": "0.00", "refunded": "0.00", "balance": "-400000.00",
+                                    "debt": "400000.00"})
         self.pay(amount="150000")
         t = self.balance()["totals"]
         self.assertEqual((t["paid"], t["debt"], t["balance"]), ("150000.00", "250000.00", "-250000.00"))
@@ -302,7 +303,7 @@ class SummaryTests(Base):
         self.assertEqual((d["income"], d["income_count"], d["expense"], d["net"]), ("500000.00", 2, "100000.00", "400000.00"))
         self.assertEqual(d["income_by_method"], {"cash": "300000.00", "card": "200000.00"})
         self.assertEqual(d["expense_by_category"], {"rent": "100000.00"})
-        self.assertEqual(d["by_month"], [{"month": self.today.strftime("%Y-%m"), "income": "500000.00",
+        self.assertEqual(d["by_month"], [{"month": self.today.strftime("%Y-%m"), "income": "500000.00", "refunded": "0.00",
                                           "expense": "100000.00", "net": "400000.00"}])
 
     def test_range_defaults_and_validation(self):
@@ -350,3 +351,4 @@ class ConcurrentPaymentTests(TransactionTestCase):
         self.assertEqual(results.count(True), 1, results)
         self.assertEqual(results.count(False), 5, results)
         self.assertEqual(TuitionPayment.objects.count(), 1)
+        

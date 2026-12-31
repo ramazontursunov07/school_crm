@@ -29,6 +29,7 @@ from .models import (
     SchoolAttendanceChange,
     SchoolAttendanceStatus,
     SchoolGrade,
+    SchoolGradeChange,
     SchoolGradeKind,
     SchoolLesson,
     TeachingAssignment,
@@ -343,6 +344,9 @@ def add_grade(*, organization, user, role, assignment, student, kind, date, valu
                 date=date, value=value, label=label, comment=comment, graded_by=user)
     except IntegrityError:
         raise SchoolConflict("final_exists", "Bu o'quvchi va fan uchun yakuniy baho allaqachon qo'yilgan.")
+    SchoolGradeChange.objects.create(
+        organization=org, grade=obj, student=student, assignment=a, action=SchoolGradeChange.Action.ADDED,
+        new_value=value, new_label=label, new_comment=comment, changed_by=user)
     log_action(action="grade.added", organization=org, actor=user, target=obj,
                metadata={"student": student.pk, "subject": a.subject.name, "value": str(value), "kind": kind},
                request=request)
@@ -355,12 +359,19 @@ def update_grade(*, grade, user, role, value=None, letter=None, comment=None, re
     obj = SchoolGrade.objects.select_for_update().select_related("assignment__subject").get(pk=grade.pk)
     _check_actor(role, user, obj.assignment.teacher_id)
     old = str(obj.value)
+    old_value, old_label, old_comment = obj.value, obj.label, obj.comment
     if value is not None or letter is not None:
         obj.value, obj.label = resolve_value(get_settings(org).grading_scale, value, letter)
     if comment is not None:
         obj.comment = comment
     obj.graded_by = user
     obj.save()
+    if (old_value, old_label, old_comment) != (obj.value, obj.label, obj.comment):
+        SchoolGradeChange.objects.create(
+            organization=org, grade=obj, student_id=obj.student_id, assignment=obj.assignment,
+            action=SchoolGradeChange.Action.UPDATED, old_value=old_value, new_value=obj.value,
+            old_label=old_label, new_label=obj.label, old_comment=old_comment, new_comment=obj.comment,
+            changed_by=user)
     log_action(action="grade.updated", organization=org, actor=user, target=obj,
                metadata={"from": old, "to": str(obj.value)}, request=request)
     return obj
@@ -370,6 +381,10 @@ def update_grade(*, grade, user, role, value=None, letter=None, comment=None, re
 def delete_grade(*, grade, user, role, request=None):
     obj = SchoolGrade.objects.select_for_update().select_related("assignment").get(pk=grade.pk)
     _check_actor(role, user, obj.assignment.teacher_id)
+    SchoolGradeChange.objects.create(
+        organization=grade.organization, grade=obj, student_id=obj.student_id, assignment=obj.assignment,
+        action=SchoolGradeChange.Action.DELETED, old_value=obj.value, old_label=obj.label,
+        old_comment=obj.comment, changed_by=user)
     log_action(action="grade.deleted", organization=grade.organization, actor=user, target=obj,
                metadata={"student": obj.student_id, "value": str(obj.value), "kind": obj.kind}, request=request)
     obj.delete()

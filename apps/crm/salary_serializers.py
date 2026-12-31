@@ -5,7 +5,15 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import PayMethod, SalaryKind, SalaryPayment, SalaryPaymentKind, SalaryScheme, SalarySheet
+from .models import (
+    PayMethod,
+    SalaryKind,
+    SalaryPayment,
+    SalaryPaymentKind,
+    SalaryScheme,
+    SalarySheet,
+    SalarySheetChange,
+)
 from .salary import display_name
 
 User = get_user_model()
@@ -75,6 +83,20 @@ class SchemeSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"amount": "Summani kiriting (0 dan katta)."})
             attrs["percent"] = Decimal("0")
         return attrs
+
+
+class SheetChangeSerializer(serializers.ModelSerializer):
+    changed_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SalarySheetChange
+        fields = ["id", "action", "kind", "lessons_count", "income_base", "calculated", "adjustment",
+                  "adjustment_note", "total", "status", "changed_by", "changed_by_name", "changed_at"]
+        read_only_fields = fields
+
+    def get_changed_by_name(self, obj) -> str | None:
+        u = obj.changed_by
+        return (u.get_full_name() or u.get_username()) if u else None
 
 
 class SheetSerializer(serializers.ModelSerializer):
@@ -149,4 +171,3 @@ class MySalarySerializer(serializers.Serializer):
     balance = SalaryBalanceSerializer(allow_null=True)
     sheets = SheetSerializer(many=True)
     payments = SalaryPaymentSerializer(many=True)
-    

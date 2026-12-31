@@ -89,6 +89,29 @@ class SchoolAttendanceMarkSerializer(serializers.Serializer):
         return attrs
 
 
+class SchoolGradeChangeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    grade = serializers.IntegerField(source="grade_id", allow_null=True)
+    student = serializers.IntegerField(source="student_id")
+    student_name = serializers.CharField(source="student.full_name")
+    assignment = serializers.IntegerField(source="assignment_id")
+    subject_name = serializers.CharField(source="assignment.subject.name")
+    action = serializers.CharField()
+    old_value = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    new_value = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    old_label = serializers.CharField(allow_blank=True)
+    new_label = serializers.CharField(allow_blank=True)
+    old_comment = serializers.CharField(allow_blank=True)
+    new_comment = serializers.CharField(allow_blank=True)
+    changed_by = serializers.IntegerField(source="changed_by_id", allow_null=True)
+    changed_by_name = serializers.SerializerMethodField()
+    changed_at = serializers.DateTimeField()
+
+    def get_changed_by_name(self, obj) -> str | None:
+        u = obj.changed_by
+        return (u.get_full_name() or u.get_username()) if u else None
+
+
 class SchoolAttendanceChangeSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     student = serializers.IntegerField(source="student_id")

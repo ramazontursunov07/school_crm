@@ -8,9 +8,18 @@ from rest_framework.views import APIView
 from apps.organizations import roles
 
 from . import salary
-from .models import RecordStatus, SalaryPayment, SalaryPaymentKind, SalaryScheme, SalarySheet, SheetStatus
+from .models import (
+    RecordStatus,
+    SalaryPayment,
+    SalaryPaymentKind,
+    SalaryScheme,
+    SalarySheet,
+    SalarySheetChange,
+    SheetStatus,
+)
 from .salary_serializers import (
     GenerateResultSerializer,
+    SheetChangeSerializer,
     SheetGenerateSerializer,
     MySalarySerializer,
     SalaryBalanceSerializer,
@@ -112,6 +121,19 @@ class SheetDetailView(PayrollMixin, generics.RetrieveUpdateAPIView):
         data.is_valid(raise_exception=True)
         salary.update_sheet(sheet=sheet, user=request.user, data=data.validated_data, request=request)
         return Response(SheetSerializer(self.get_queryset().get(pk=sheet.pk)).data)
+
+
+class SheetHistoryView(PayrollMixin, APIView):
+    """Oylik hisob-kitob tarixi: har hisoblash, tuzatish va tasdiqlash (faqat qo'shiladi)."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = {"GET": roles.SALARY_VIEW}
+
+    @extend_schema(responses=SheetChangeSerializer(many=True))
+    def get(self, request, org_id, pk):
+        sheet = get_object_or_404(self.staff_scope(SalarySheet.objects.filter(organization=self.organization)), pk=pk)
+        rows = SalarySheetChange.objects.filter(sheet=sheet).select_related("changed_by")
+        return Response(SheetChangeSerializer(rows, many=True).data)
 
 
 class SheetApproveView(PayrollMixin, APIView):

@@ -72,7 +72,8 @@ class StudentListCreateView(CrmMixin, generics.ListCreateAPIView):
 
     @extend_schema(parameters=[
         OpenApiParameter("status", str, enum=StudentStatus.values),
-        OpenApiParameter("branch", int), OpenApiParameter("q", str)])
+        OpenApiParameter("branch", int), OpenApiParameter("q", str),
+        OpenApiParameter("group", int), OpenApiParameter("course", int)])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 
@@ -87,6 +88,12 @@ class StudentListCreateView(CrmMixin, generics.ListCreateAPIView):
             qs = qs.exclude(status=StudentStatus.ARCHIVED)
         if p.get("branch", "").isdigit():
             qs = qs.filter(branch_id=int(p["branch"]))
+        # Guruh/kurs bo'yicha — faqat hozir shu guruhda o'qiyotganlar (chiqib ketganlar kirmaydi).
+        active = {"enrollments__status": EnrollmentStatus.ACTIVE}
+        if p.get("group", "").isdigit():
+            qs = qs.filter(enrollments__group_id=int(p["group"]), **active).distinct()
+        if p.get("course", "").isdigit():
+            qs = qs.filter(enrollments__group__course_id=int(p["course"]), **active).distinct()
         if _q(p):
             qs = qs.filter(Q(first_name__icontains=_q(p)) | Q(last_name__icontains=_q(p))
                            | Q(phone__icontains=_q(p)))
@@ -318,7 +325,8 @@ class CourseListCreateView(CrmMixin, generics.ListCreateAPIView):
     serializer_class = CourseSerializer
     permission_map = {"GET": roles.COURSE_VIEW, "POST": roles.COURSE_MANAGE}
 
-    @extend_schema(parameters=[OpenApiParameter("active", bool), OpenApiParameter("q", str)])
+    @extend_schema(parameters=[OpenApiParameter("active", bool), OpenApiParameter("q", str),
+                               OpenApiParameter("branch", int)])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 
@@ -333,6 +341,8 @@ class CourseListCreateView(CrmMixin, generics.ListCreateAPIView):
         p = self.request.query_params
         if p.get("active") in ("1", "true"):
             qs = qs.filter(is_active=True)
+        if p.get("branch", "").isdigit():
+            qs = qs.filter(branch_id=int(p["branch"]))
         if _q(p):
             qs = qs.filter(name__icontains=_q(p))
         return qs

@@ -31,6 +31,7 @@ class _Attendance(serializers.Serializer):
 
 class _Finance(serializers.Serializer):
     income = serializers.DecimalField(**MONEY)
+    refunded = serializers.DecimalField(**MONEY)
     expense = serializers.DecimalField(**MONEY)
     net = serializers.DecimalField(**MONEY)
     debt = serializers.DecimalField(**MONEY)
@@ -52,6 +53,7 @@ class BranchRowSerializer(serializers.Serializer):
     active_students = serializers.IntegerField()
     active_groups = serializers.IntegerField()
     income = serializers.DecimalField(**MONEY)
+    refunded = serializers.DecimalField(**MONEY)
     expense = serializers.DecimalField(**MONEY)
     net = serializers.DecimalField(**MONEY)
 
@@ -85,4 +87,3 @@ class GroupRowSerializer(serializers.Serializer):
 class GroupsReportSerializer(serializers.Serializer):
     period = serializers.DictField(child=serializers.CharField())
     groups = GroupRowSerializer(many=True)
-    

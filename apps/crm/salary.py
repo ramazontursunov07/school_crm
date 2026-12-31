@@ -12,7 +12,7 @@ Berilgan avans/ish haqi avtomatik xarajat (kategoriya `salary`) sifatida ham yoz
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -31,8 +31,10 @@ from .models import (
     SalaryPaymentKind,
     SalaryScheme,
     SalarySheet,
+    SalarySheetChange,
     SheetStatus,
     TuitionPayment,
+    TuitionRefund,
 )
 from .services import CrmConflict
 
@@ -109,12 +111,21 @@ def calculate(org, user_id, month, scheme):
         lessons = held_lessons(org, user_id, start, nxt)
         calculated = scheme.amount if scheme.kind == SalaryKind.FIXED else scheme.amount * lessons
         return lessons, ZERO, Decimal(calculated).quantize(CENT, rounding=ROUND_HALF_UP)
+    # Dars va to'lov o'sha paytdagi o'qituvchiga yoziladi (`taught_by` / `teacher`); eski yozuvlarda bo'sh bo'lsa
+    # guruhning hozirgi o'qituvchisi olinadi.
     lessons = Lesson.objects.filter(
-        group__organization=org, group__teacher_id=user_id, status=LessonStatus.HELD,
-        date__gte=start, date__lt=nxt).count()
+        Q(taught_by_id=user_id) | Q(taught_by__isnull=True, group__teacher_id=user_id),
+        group__organization=org, status=LessonStatus.HELD, date__gte=start, date__lt=nxt).count()
+    mine = Q(teacher_id=user_id) | Q(teacher__isnull=True, group__teacher_id=user_id)
     income = TuitionPayment.objects.filter(
-        organization=org, group__teacher_id=user_id, status=RecordStatus.VALID,
+        mine, organization=org, status=RecordStatus.VALID,
         paid_at__gte=start, paid_at__lt=nxt).aggregate(s=Sum("amount"))["s"] or ZERO
+    # Shu oyda qaytarilgan summa tushumdan ayriladi (foiz faqat sof tushumdan).
+    back = TuitionRefund.objects.filter(
+        Q(payment__teacher_id=user_id) | Q(payment__teacher__isnull=True, payment__group__teacher_id=user_id),
+        organization=org, status=RecordStatus.VALID, refunded_at__gte=start, refunded_at__lt=nxt,
+    ).aggregate(s=Sum("amount"))["s"] or ZERO
+    income = max(income - back, ZERO)
     if scheme.kind == SalaryKind.FIXED:
         calculated = scheme.amount
     elif scheme.kind == SalaryKind.PER_LESSON:
@@ -128,6 +139,13 @@ def _apply(sheet, scheme, lessons, income, calculated):
     sheet.kind, sheet.amount, sheet.percent = scheme.kind, scheme.amount, scheme.percent
     sheet.lessons_count, sheet.income_base, sheet.calculated = lessons, income, calculated
     sheet.total = calculated + sheet.adjustment
+
+
+def _record(sheet, action, user):
+    SalarySheetChange.objects.create(
+        sheet=sheet, action=action, kind=sheet.kind, lessons_count=sheet.lessons_count,
+        income_base=sheet.income_base, calculated=sheet.calculated, adjustment=sheet.adjustment,
+        adjustment_note=sheet.adjustment_note, total=sheet.total, status=sheet.status, changed_by=user)
 
 
 def _validate_month(month):
@@ -166,7 +184,13 @@ def generate_sheets(*, organization, actor, month, user_id=None, request=None, o
         if sheet.total < 0:
             result["skipped"].append({"user": uid, "reason": "negative_total"})
             continue
+        before = None if created else SalarySheetChange.objects.filter(sheet=sheet).first()
         sheet.save()
+        same = before is not None and (before.kind, before.lessons_count, before.income_base, before.calculated,
+                                       before.total) == (sheet.kind, sheet.lessons_count, sheet.income_base,
+                                                         sheet.calculated, sheet.total)
+        if not same:
+            _record(sheet, "generated" if created else "recalculated", actor)
         result["created" if created else "updated"].append(sheet.pk)
     log_action(action="salary_sheets.generated", organization=organization, actor=actor,
                metadata={"month": str(month), "created": len(result["created"]), "updated": len(result["updated"])},
@@ -188,6 +212,7 @@ def update_sheet(*, sheet, user, data, request=None):
         sheet.adjustment_note = data["adjustment_note"]
     sheet.total = sheet.calculated + sheet.adjustment
     sheet.save()
+    _record(sheet, "adjusted", user)
     log_action(action="salary_sheet.updated", organization=sheet.organization, actor=user, target=sheet,
                metadata={"adjustment": str(sheet.adjustment)}, request=request)
     return sheet
@@ -209,6 +234,7 @@ def approve_sheet(*, sheet, user, request=None):
     sheet.approved_by = user
     sheet.approved_at = timezone.now()
     sheet.save()
+    _record(sheet, "approved", user)
     log_action(action="salary_sheet.approved", organization=sheet.organization, actor=user, target=sheet,
                metadata={"user": sheet.user_id, "month": str(sheet.month), "total": str(sheet.total)}, request=request)
     _notify_employee(sheet.organization, sheet.user_id, "salary.approved", "Ish haqi hisob-kitobi tasdiqlandi",

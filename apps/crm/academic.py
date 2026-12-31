@@ -17,6 +17,7 @@ from apps.core.uploads import safe_original_name, storage_name, validate_upload
 from .models import (
     Assessment,
     Grade,
+    GradeChange,
     Homework,
     HomeworkResult,
     Material,
@@ -108,13 +109,27 @@ def save_grades(*, assessment, records, user, request=None):
     _check_roster(assessment.group_id, assessment.date, assessment.date, ids)
     for r in records:
         _check_score(r.get("score"), assessment.max_score)
+    existing = {g.student_id: g for g in Grade.objects.filter(assessment=assessment)}
     for r in records:
+        old = existing.get(r["student"])
         if r.get("score") is None:
-            Grade.objects.filter(assessment=assessment, student_id=r["student"]).delete()
+            if old is None:
+                continue
+            GradeChange.objects.create(
+                assessment=assessment, assessment_title=assessment.title, student_id=r["student"],
+                old_score=old.score, new_score=None, old_comment=old.comment, new_comment="", changed_by=user)
+            old.delete()
+            continue
+        comment = r.get("comment", "")
+        if old is not None and old.score == r["score"] and old.comment == comment:
             continue
         Grade.objects.update_or_create(
             assessment=assessment, student_id=r["student"],
-            defaults={"score": r["score"], "comment": r.get("comment", ""), "graded_by": user})
+            defaults={"score": r["score"], "comment": comment, "graded_by": user})
+        GradeChange.objects.create(
+            assessment=assessment, assessment_title=assessment.title, student_id=r["student"],
+            old_score=old.score if old else None, new_score=r["score"],
+            old_comment=old.comment if old else "", new_comment=comment, changed_by=user)
     log_action(action="grades.saved", organization=assessment.group.organization, actor=user,
                target=assessment, metadata={"count": len(records)}, request=request)
     return assessment
@@ -265,4 +280,3 @@ def delete_material(*, material, user, request=None):
     material.delete()
     if path:
         transaction.on_commit(lambda: default_storage.delete(path))
-        

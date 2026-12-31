@@ -14,6 +14,7 @@ from .academic_serializers import (
     AssessmentCreateSerializer,
     AssessmentSerializer,
     GradebookRowSerializer,
+    GradeChangeSerializer,
     GradeInputSerializer,
     GradeSheetSerializer,
     HomeworkCreateSerializer,
@@ -24,7 +25,7 @@ from .academic_serializers import (
     MaterialSerializer,
     StudentGradeSerializer,
 )
-from .models import Assessment, Grade, Homework, HomeworkResult, Material, Student
+from .models import Assessment, Grade, GradeChange, Homework, HomeworkResult, Material, Student
 from .schedule_views import _parse_date, _ScopeMixin
 
 
@@ -134,6 +135,22 @@ class AssessmentGradesView(_AcademicMixin, APIView):
                              user=request.user, request=request)
         assessment = self.scoped(Assessment).get(pk=pk)
         return Response(GradeSheetSerializer(self._sheet(assessment)).data)
+
+
+class AssessmentGradeHistoryView(_AcademicMixin, APIView):
+    """Baholar tarixi: kim, qachon, nimadan nimaga o'zgartirgan (olib tashlangan baholar ham)."""
+
+    permission_map = {"GET": roles.ACADEMIC_VIEW}
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(parameters=[OpenApiParameter("student", int)], responses=GradeChangeSerializer(many=True))
+    def get(self, request, org_id, pk):
+        assessment = get_object_or_404(self.scoped(Assessment), pk=pk)
+        qs = GradeChange.objects.filter(assessment=assessment).select_related("student", "changed_by")
+        sid = request.query_params.get("student", "")
+        if sid.isdigit():
+            qs = qs.filter(student_id=int(sid))
+        return Response(GradeChangeSerializer(qs, many=True).data)
 
 
 class GroupGradebookView(_AcademicMixin, APIView):

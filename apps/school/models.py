@@ -519,6 +519,41 @@ class SchoolAttendanceChange(models.Model):
         raise ValueError("Davomat tarixi o'chirilmaydi.")
 
 
+class SchoolGradeChange(models.Model):
+    """Baholar tarixi: qo'yish / o'zgartirish / o'chirish (faqat qo'shiladi). Baho o'chirilsa ham tarix qoladi."""
+
+    class Action(models.TextChoices):
+        ADDED = "added", "Qo'yildi"
+        UPDATED = "updated", "O'zgartirildi"
+        DELETED = "deleted", "O'chirildi"
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="+")
+    grade = models.ForeignKey("SchoolGrade", null=True, on_delete=models.SET_NULL, related_name="changes")
+    student = models.ForeignKey(SchoolStudent, on_delete=models.PROTECT, related_name="+")
+    assignment = models.ForeignKey(TeachingAssignment, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=8, choices=Action.choices)
+    old_value = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    new_value = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    old_label = models.CharField(max_length=2, blank=True)
+    new_label = models.CharField(max_length=2, blank=True)
+    old_comment = models.CharField(max_length=300, blank=True)
+    new_comment = models.CharField(max_length=300, blank=True)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+        indexes = [models.Index(fields=["student", "assignment"], name="schgradechg_stud_assign")]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Baholar tarixi o'zgartirilmaydi.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Baholar tarixi o'chirilmaydi.")
+
+
 class SchoolGradeKind(models.TextChoices):
     LESSON = "lesson", "Dars bahosi"
     HOMEWORK = "homework", "Uy vazifasi"
@@ -843,4 +878,3 @@ class SchoolAccountLink(models.Model):
             models.UniqueConstraint(fields=["student"], condition=Q(revoked_at__isnull=True, kind="student"),
                                     name="school_one_student_account"),
         ]
-        

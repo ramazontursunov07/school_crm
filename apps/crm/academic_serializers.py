@@ -34,6 +34,23 @@ class GradeRecordSerializer(serializers.Serializer):
     comment = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
+class GradeChangeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    student = serializers.IntegerField(source="student_id")
+    student_name = serializers.CharField(source="student.__str__")
+    old_score = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    new_score = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    old_comment = serializers.CharField(allow_blank=True)
+    new_comment = serializers.CharField(allow_blank=True)
+    changed_by = serializers.IntegerField(source="changed_by_id", allow_null=True)
+    changed_by_name = serializers.SerializerMethodField()
+    changed_at = serializers.DateTimeField()
+
+    def get_changed_by_name(self, obj) -> str | None:
+        u = obj.changed_by
+        return (u.get_full_name() or u.get_username()) if u else None
+
+
 class GradeInputSerializer(serializers.Serializer):
     records = GradeRecordSerializer(many=True, allow_empty=False, max_length=500)
 
@@ -181,4 +198,3 @@ class MaterialCreateSerializer(MaterialSerializer):
         if not attrs.get("link") and not attrs.get("file"):
             raise serializers.ValidationError({"link": "Havola yoki fayl yuboring."})
         return attrs
-    

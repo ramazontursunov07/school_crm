@@ -17,12 +17,14 @@ from .finance_serializers import (
     DebtorsResponseSerializer,
     ExpenseSerializer,
     PaymentCreateSerializer,
+    RefundCreateSerializer,
+    TuitionRefundSerializer,
     TuitionPaymentSerializer,
     StudentBalanceSerializer,
     FinanceSummarySerializer,
     VoidSerializer,
 )
-from .models import Expense, ExpenseCategory, PayMethod, RecordStatus, Student, TuitionPayment
+from .models import Expense, ExpenseCategory, PayMethod, RecordStatus, Student, TuitionPayment, TuitionRefund
 from .schedule_views import _parse_date
 from .views import CrmMixin, PayrollMixin
 
@@ -115,6 +117,62 @@ class PaymentVoidView(CrmMixin, APIView):
         finance.void_payment(payment=payment, user=request.user, reason=data.validated_data["reason"], request=request)
         payment = TuitionPayment.objects.select_related("student", "group").get(pk=pk)
         return Response(TuitionPaymentSerializer(payment).data)
+
+
+class PaymentRefundView(CrmMixin, APIView):
+    """To'lovdan to'liq yoki qisman qaytarish (sabab majburiy; to'lov o'zgarmaydi)."""
+
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.PAYMENT_VOID}
+
+    @extend_schema(request=RefundCreateSerializer, responses={201: TuitionRefundSerializer, 200: TuitionRefundSerializer})
+    def post(self, request, org_id, pk):
+        payment = get_object_or_404(self.branch_scope(
+            TuitionPayment.objects.filter(organization=self.organization), "group__branch_id"), pk=pk)
+        data = RefundCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        refund, created = finance.create_refund(
+            payment=payment, user=request.user, data=dict(data.validated_data), request=request)
+        refund = TuitionRefund.objects.select_related("payment__student").get(pk=refund.pk)
+        return Response(TuitionRefundSerializer(refund).data,
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class RefundListView(CrmMixin, generics.ListAPIView):
+    serializer_class = TuitionRefundSerializer
+    permission_map = {"GET": roles.PAYMENT_VIEW}
+
+    def get_queryset(self):
+        qs = self.branch_scope(TuitionRefund.objects.filter(organization=self.organization),
+                               "payment__group__branch_id").select_related("payment__student")
+        p = self.request.query_params
+        if p.get("payment", "").isdigit():
+            qs = qs.filter(payment_id=int(p["payment"]))
+        if p.get("student", "").isdigit():
+            qs = qs.filter(payment__student_id=int(p["student"]))
+        if p.get("status") in RecordStatus.values:
+            qs = qs.filter(status=p["status"])
+        return _filters_date(qs, p, "refunded_at")
+
+    @extend_schema(parameters=_DATES + [OpenApiParameter("payment", int), OpenApiParameter("student", int),
+                                        OpenApiParameter("status", str, enum=RecordStatus.values)])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class RefundVoidView(CrmMixin, APIView):
+    http_method_names = ["post", "options"]
+    permission_map = {"POST": roles.PAYMENT_VOID}
+
+    @extend_schema(request=VoidSerializer, responses=TuitionRefundSerializer)
+    def post(self, request, org_id, pk):
+        refund = get_object_or_404(self.branch_scope(
+            TuitionRefund.objects.filter(organization=self.organization), "payment__group__branch_id"), pk=pk)
+        data = VoidSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        finance.void_refund(refund=refund, user=request.user, reason=data.validated_data["reason"], request=request)
+        refund = TuitionRefund.objects.select_related("payment__student").get(pk=pk)
+        return Response(TuitionRefundSerializer(refund).data)
 
 
 # --- Xarajatlar ------------------------------------------------------------------

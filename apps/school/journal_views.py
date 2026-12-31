@@ -23,6 +23,7 @@ from .journal_serializers import (
     SchoolLessonCreateSerializer,
     SchoolLessonGenerateSerializer,
     SchoolLessonSerializer,
+    SchoolGradeChangeSerializer,
     SchoolLessonUpdateSerializer,
     SchoolRosterItemSerializer,
     StudentReportSerializer,
@@ -32,6 +33,7 @@ from .models import (
     SchoolAttendanceChange,
     SchoolClass,
     SchoolGrade,
+    SchoolGradeChange,
     SchoolLesson,
     SchoolStudent,
     TeachingAssignment,
@@ -224,6 +226,27 @@ class LessonAttendanceHistoryView(JournalMixin, APIView):
         if sid.isdigit():
             qs = qs.filter(student_id=int(sid))
         return Response(SchoolAttendanceChangeSerializer(qs, many=True).data)
+
+
+class GradeHistoryView(JournalMixin, APIView):
+    """Baholar tarixi (o'chirilgan baholar ham). Filial va o'qituvchi chegarasi baholar bilan bir xil."""
+
+    http_method_names = ["get", "head", "options"]
+    permission_map = READ
+
+    @extend_schema(parameters=[OpenApiParameter("student", int), OpenApiParameter("assignment", int),
+                               OpenApiParameter("grade", int)],
+                   responses=SchoolGradeChangeSerializer(many=True))
+    def get(self, request, org_id):
+        qs = SchoolGradeChange.objects.filter(organization=self.organization).select_related(
+            "student", "assignment__subject", "changed_by")
+        qs = self.teacher_scope(self.branch_scope(qs, "assignment__school_class__branch_id"),
+                                "assignment__teacher_id")
+        p = request.query_params
+        for name, field in (("student", "student_id"), ("assignment", "assignment_id"), ("grade", "grade_id")):
+            if _int(p, name) is not None:
+                qs = qs.filter(**{field: _int(p, name)})
+        return Response(SchoolGradeChangeSerializer(qs[:500], many=True).data)
 
 
 class AttendanceSummaryView(JournalMixin, APIView):
